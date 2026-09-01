@@ -4,7 +4,7 @@
  */
 
 import { createContext, useContext, useEffect, useState } from 'react'
-import { supabase, getCurrentUser } from '../lib/supabase'
+import { getCurrentUser, onAuthChange } from '../lib/api'
 
 const AuthContext = createContext({})
 
@@ -24,17 +24,13 @@ export const AuthProvider = ({ children }) => {
         // Verificar sesión actual
         checkUser()
 
-        // Escuchar cambios de autenticación
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(
-            async (event, session) => {
-                setUser(session?.user ?? null)
-                setLoading(false)
-            }
-        )
+        // Escuchar cambios de autenticación (login, logout, token caducado)
+        const unsubscribe = onAuthChange((nextUser) => {
+            setUser(nextUser)
+            setLoading(false)
+        })
 
-        return () => {
-            subscription?.unsubscribe()
-        }
+        return unsubscribe
     }, [])
 
     const checkUser = async () => {

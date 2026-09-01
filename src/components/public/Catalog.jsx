@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState, useRef } from 'react'
-import { getActiveProducts, getActiveCategories } from '../../lib/supabase'
+import { getActiveProducts, getActiveCategories } from '../../lib/api'
 import ProductCard from './ProductCard'
 import { Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 

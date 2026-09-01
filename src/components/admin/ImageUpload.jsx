@@ -1,11 +1,11 @@
 /**
  * Image Upload Component
- * Componente para subir imágenes a Supabase Storage
+ * Componente para subir imágenes al servidor
  */
 
 import { useState } from 'react'
 import { Upload, X, Loader2 } from 'lucide-react'
-import { uploadImage, deleteImage } from '../../lib/supabase'
+import { uploadImage, deleteImage } from '../../lib/api'
 
 export default function ImageUpload({ currentImage, onImageChange }) {
     const [uploading, setUploading] = useState(false)
@@ -41,14 +41,7 @@ export default function ImageUpload({ currentImage, onImageChange }) {
             if (error) {
                 console.error('Error al subir imagen:', error)
 
-                // Mensajes de error más específicos
-                if (error.message?.includes('new row violates row-level security')) {
-                    alert('⚠️ Error de permisos: Asegúrate de estar autenticado y que el bucket de storage esté configurado correctamente.')
-                } else if (error.message?.includes('not found')) {
-                    alert('⚠️ El bucket de storage no existe. Por favor, ejecuta el script de configuración de storage.')
-                } else {
-                    alert(`⚠️ Error al subir la imagen: ${error.message || 'Error desconocido'}`)
-                }
+                alert(`⚠️ Error al subir la imagen: ${error.message || 'Error desconocido'}`)
                 return
             }
 

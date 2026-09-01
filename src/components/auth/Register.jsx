@@ -5,8 +5,8 @@
 
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { checkAuthorizedEmail, signUp, markAsRegistered } from '../../lib/supabase'
-import { ArrowRight, Loader2, Mail, Lock, CheckCircle2, AlertCircle } from 'lucide-react'
+import { checkAuthorizedEmail, signUp } from '../../lib/api'
+import { ArrowRight, Loader2, Mail, Lock, AlertCircle } from 'lucide-react'
 
 export default function Register() {
     const navigate = useNavigate()
@@ -14,7 +14,6 @@ export default function Register() {
     const [password, setPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
     const [error, setError] = useState('')
-    const [success, setSuccess] = useState(false)
     const [loading, setLoading] = useState(false)
 
     const handleSubmit = async (e) => {
@@ -36,10 +35,12 @@ export default function Register() {
         }
 
         try {
-            // 1. Verificar si el email está autorizado
-            const { data: authorized, error: authError } = await checkAuthorizedEmail(email)
+            // 1. Avisar cuanto antes si el correo no está autorizado.
+            //    El servidor vuelve a comprobarlo al crear la cuenta:
+            //    esta consulta es solo para dar feedback inmediato.
+            const { data: authorized } = await checkAuthorizedEmail(email)
 
-            if (authError || !authorized) {
+            if (!authorized) {
                 setError('Este correo no está autorizado para registrarse. Contacta al administrador.')
                 setLoading(false)
                 return
@@ -51,60 +52,23 @@ export default function Register() {
                 return
             }
 
-            // 2. Intentar registro en Supabase Auth
-            const { data, error: signUpError } = await signUp(email, password)
+            // 2. Crear la cuenta. El backend valida la lista de autorizados
+            //    y la marca como usada en la misma operación.
+            const { error: signUpError } = await signUp(email, password)
 
             if (signUpError) {
-                if (signUpError.message.includes('already registered')) {
-                    setError('Este correo ya tiene una cuenta activa.')
-                } else {
-                    setError('Error al registrarse: ' + signUpError.message)
-                }
+                setError(signUpError.message || 'Error al registrarse')
                 return
             }
 
-            // 3. Marcar como registrado en la tabla de whitelist
-            await markAsRegistered(email)
-
-            // Si la confirmación de email está desactivada en Supabase, 
-            // signUp devolverá una sesión inmediatamente.
-            if (data.session) {
-                navigate('/admin')
-            } else {
-                setSuccess('confirmation_pending')
-            }
+            // No hay confirmación por correo: la sesión queda abierta.
+            navigate('/admin')
         } catch (err) {
             setError('Error de conexión. Intenta nuevamente.')
             console.error('Error de registro:', err)
         } finally {
             setLoading(false)
         }
-    }
-
-    if (success) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-black p-4">
-                <div className="max-w-md w-full bg-white p-10 rounded-sm text-center space-y-6 animate-fade-in">
-                    <div className="flex justify-center">
-                        <CheckCircle2 className="w-16 h-16 text-green-500" />
-                    </div>
-                    <h2 className="font-serif text-3xl text-gray-900">
-                        {success === 'confirmation_pending' ? 'Verifica tu Correo' : '¡Registro Exitoso!'}
-                    </h2>
-                    <p className="text-gray-600 font-light">
-                        {success === 'confirmation_pending'
-                            ? 'Te hemos enviado un enlace de confirmación a tu correo electrónico. Por favor, revísalo para activar tu cuenta.'
-                            : 'Tu cuenta ha sido creada exitosamente. Ahora puedes acceder al panel.'}
-                    </p>
-                    <Link
-                        to="/login"
-                        className="block w-full bg-black text-white px-8 py-4 uppercase tracking-[0.2em] text-sm font-medium hover:bg-gray-900 transition-colors"
-                    >
-                        Ir al Login
-                    </Link>
-                </div>
-            </div>
-        )
     }
 
     return (

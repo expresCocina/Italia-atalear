@@ -1,57 +1,32 @@
 /**
  * Facebook CAPI Helper
- * Envía eventos al servidor de Facebook a través de Supabase Edge Function
+ * Envía eventos al servidor de Facebook a través de la API propia
+ * (endpoint /api/capi), que guarda el token de acceso del lado del servidor.
  */
 
-import { supabase } from './supabase.js';
+import { sendCapiEvent } from './api.js';
 
 /**
- * Envía evento a Facebook Conversions API vía Edge Function
+ * Envía evento a Facebook Conversions API vía el backend
  */
 export const sendToFacebookCAPI = async (eventName, eventData, eventId) => {
     try {
-        // Obtener datos del usuario
+        // Datos del navegador. La IP la resuelve el servidor, que la ve
+        // directamente en la petición y no depende de un servicio externo.
         const userData = {
             event_source_url: window.location.href,
-            client_ip_address: await getClientIP(),
             client_user_agent: navigator.userAgent,
             fbp: getCookie('_fbp'),
             fbc: getCookie('_fbc')
         };
 
-        // Llamar a Edge Function de Supabase
-        const { data, error } = await supabase.functions.invoke('facebook-capi', {
-            body: {
-                eventName,
-                eventData,
-                eventId,
-                userData
-            }
-        });
-
-        if (error) {
-            console.error('❌ CAPI error:', error);
-            return null;
-        }
+        const data = await sendCapiEvent({ eventName, eventData, eventId, userData });
 
         console.log('✅ CAPI event sent:', eventName, data);
         return data;
     } catch (error) {
         console.error('❌ CAPI error:', error);
         // No bloquear la UI si falla CAPI
-        return null;
-    }
-};
-
-/**
- * Obtiene la IP del cliente
- */
-const getClientIP = async () => {
-    try {
-        const response = await fetch('https://api.ipify.org?format=json');
-        const data = await response.json();
-        return data.ip;
-    } catch {
         return null;
     }
 };

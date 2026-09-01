@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { signIn } from '../../lib/supabase'
+import { signIn } from '../../lib/api'
 import { ArrowRight, Loader2, Mail, Lock } from 'lucide-react'
 
 export default function Login() {
@@ -26,14 +26,8 @@ export default function Login() {
             const { data, error } = await signIn(email, password)
 
             if (error) {
-                // Mensajes más descriptivos para depuración
-                if (error.message.includes('Email not confirmed')) {
-                    setError('Tu correo aún no ha sido confirmado. Revisa tu bandeja de entrada.')
-                } else if (error.message.includes('Invalid login credentials')) {
-                    setError('Credenciales incorrectas. Verifica tu correo y contraseña.')
-                } else {
-                    setError(error.message)
-                }
+                // La API ya devuelve el mensaje listo para mostrar.
+                setError(error.message || 'No se pudo iniciar sesión')
                 return
             }
 

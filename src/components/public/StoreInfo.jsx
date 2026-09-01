@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { MapPin, Clock, Instagram, Phone, ArrowUp, Facebook, Music2 } from 'lucide-react'
-import { getSetting } from '../../lib/supabase'
+import { getSetting } from '../../lib/api'
 import { Link } from 'react-router-dom'
 
 export default function StoreInfo() {

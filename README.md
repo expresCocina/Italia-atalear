@@ -6,118 +6,141 @@ Sitio web completo para Italia Atelier, una sastrería de alta gama en Bogotá, 
 
 ### Vista Pública
 - ✨ Hero section elegante con imagen de fondo
-- 📦 Catálogo dinámico de productos desde Supabase
+- 📦 Catálogo dinámico de productos
 - 🏷️ Filtros por categoría
 - 💬 Botón de WhatsApp por producto
 - 📍 Información de la tienda (dirección, horario)
 - 📱 100% responsive
 
 ### Dashboard Administrativo
-- 🔐 Autenticación con Supabase Auth
+- 🔐 Autenticación propia con JWT
 - 🛡️ Rutas protegidas
 - ➕ Crear, editar y eliminar productos
-- 🖼️ Carga de imágenes a Supabase Storage
+- 🖼️ Carga de imágenes y videos al servidor
 - ⚙️ Configuraciones dinámicas (logo, redes, textos)
 - 🗑️ Cola de eliminación para Facebook Catalog
 
 ## 🚀 Tecnologías
 
-- **Frontend**: React 18 + Vite
+- **Frontend**: React 19 + Vite
 - **Estilos**: Tailwind CSS
-- **Backend**: Supabase (PostgreSQL, Auth, Storage)
+- **Backend**: Node.js + Express (carpeta `server/`)
+- **Base de datos**: MySQL 8
+- **Autenticación**: JWT + bcrypt
 - **Routing**: React Router DOM
 - **Iconos**: Lucide React
 
+## 🏗️ Arquitectura
+
+```
+Navegador ──fetch + token JWT──> API Express (server/)
+                                     ├─ MySQL            (datos)
+                                     ├─ server/uploads/  (imágenes y videos)
+                                     └─ Facebook CAPI
+```
+
+El frontend nunca habla con la base de datos directamente: todo pasa por la
+API, que es quien tiene las credenciales.
+
 ## 📋 Requisitos Previos
 
-1. Node.js 18+ instalado
-2. Cuenta de Supabase (gratis en https://supabase.com)
+1. Node.js 20+ instalado
+2. Un servidor MySQL 8 (local con Laragon/XAMPP, o remoto)
 
 ## ⚙️ Configuración
 
-### 1. Configurar Supabase
+### 1. Backend (API + base de datos)
 
-1. Crea un nuevo proyecto en Supabase
-2. Ve a **SQL Editor** y ejecuta el archivo `schema.sql` (ubicado en la carpeta brain)
-3. Ve a **Storage** y crea un bucket llamado `fotos-catalogo` (público)
-4. Ve a **Authentication** > **Users** y crea un usuario administrador
-
-### 2. Configurar Variables de Entorno
-
-Edita el archivo `.env` y reemplaza con tus credenciales de Supabase:
-
-```env
-VITE_SUPABASE_URL=tu-proyecto.supabase.co
-VITE_SUPABASE_ANON_KEY=tu-anon-key
+```bash
+cd server
+npm install
+cp .env.example .env      # y completa los datos de MySQL
+npm run db:setup          # crea la base de datos y las tablas
+npm run db:admin          # crea tu usuario administrador
+npm run dev               # http://localhost:3001
 ```
 
-Puedes encontrar estas credenciales en:
-**Supabase Dashboard** > **Settings** > **API**
+Genera un `JWT_SECRET` propio para `server/.env`:
 
-### 3. Instalar Dependencias
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+### 2. Frontend
 
 ```bash
 npm install
+cp .env.example .env      # VITE_API_URL=http://localhost:3001
+npm run dev               # http://localhost:5173
 ```
 
-### 4. Ejecutar en Desarrollo
-
-```bash
-npm run dev
-```
-
-El sitio estará disponible en `http://localhost:5173`
+> ¿Vienes de la versión con Supabase? Lee **[MIGRACION.md](MIGRACION.md)** para
+> traer tus productos, categorías, configuraciones e imágenes.
 
 ## 🌐 Rutas
 
 - `/` - Página pública (catálogo)
 - `/login` - Login de administrador
+- `/register` - Registro (solo correos autorizados)
 - `/admin` - Dashboard administrativo (protegido)
 
 ## 📝 Configuración Inicial
 
 ### Actualizar Configuraciones
 
-1. Inicia sesión en `/login` con tu usuario de Supabase
+1. Inicia sesión en `/login`
 2. Ve a la sección **Configuración** en el dashboard
 3. Actualiza:
-   - Logo del sitio
    - Número de WhatsApp (formato: 573001234567)
-   - URL de Instagram
-   - Dirección de la tienda
-   - Horario de atención
-   - Texto del hero
+   - Dirección de la tienda y horario de atención
+   - URLs de Instagram, Facebook y TikTok
+   - Videos de la galería
 
 ### Agregar Productos
 
 1. Ve a **Catálogo** en el dashboard
 2. Haz clic en **Nuevo Producto**
 3. Completa el formulario:
-   - Sube una imagen
+   - Sube hasta 4 imágenes (la primera es la principal)
    - Nombre del producto
    - Descripción
    - Categoría
    - Precio sugerido
    - Estado (Activo/Oculto)
 
+### Autorizar a un nuevo administrador
+
+Solo pueden registrarse los correos que estén en `registros_autorizados`:
+
+```sql
+INSERT INTO registros_autorizados (id, email, registrado)
+VALUES (UUID(), 'nuevo@italiatelier.com', 0);
+```
+
 ## 🗄️ Base de Datos
 
-### Tablas Principales
+### Tablas
 
+- `usuarios` - Administradores (contraseñas con bcrypt)
+- `registros_autorizados` - Lista blanca de correos que pueden registrarse
 - `productos_catalogo` - Productos del catálogo
 - `categorias` - Categorías de productos
 - `settings` - Configuraciones dinámicas del sitio
 - `facebook_delete_queue` - Cola de eliminación para Facebook
 
+El esquema completo está en [`server/sql/schema.sql`](server/sql/schema.sql).
+
 ### Trigger Automático
 
-Cuando eliminas un producto, automáticamente se agrega a `facebook_delete_queue` para futura integración con Facebook Catalog.
+Cuando eliminas un producto, un trigger de MySQL lo agrega automáticamente a
+`facebook_delete_queue` para la integración con Facebook Catalog.
 
 ## 🎨 Diseño
 
 ### Paleta de Colores (Quiet Luxury)
 - Negro profundo: `#0B0B0B`
 - Blanco puro: `#FFFFFF`
+- Dorado de acento: `#C9A961`
 - Grises suaves para bordes y textos
 
 ### Tipografía
@@ -134,18 +157,32 @@ Los archivos optimizados estarán en la carpeta `dist/`
 
 ## 🚀 Despliegue
 
-### Vercel (Recomendado)
+Son **dos** despliegues: la web estática y la API.
 
-1. Instala Vercel CLI: `npm i -g vercel`
-2. Ejecuta: `vercel`
-3. Configura las variables de entorno en Vercel Dashboard
+### La web (Vercel / Netlify)
 
-### Netlify
+1. Build command: `npm run build`, publish directory: `dist`
+2. Variable de entorno: `VITE_API_URL=https://api.tudominio.com`
 
-1. Conecta tu repositorio
-2. Build command: `npm run build`
-3. Publish directory: `dist`
-4. Configura las variables de entorno
+### La API (VPS, Railway, Render)
+
+1. Sube la carpeta `server/`
+2. Configura las variables de `server/.env.example` en el panel del hosting
+3. Arranca con `npm start`
+4. **Importante**: `server/uploads/` necesita disco persistente. En Railway o
+   Render hay que montar un *volume* en esa carpeta, o las imágenes se pierden
+   en cada despliegue.
+
+Los detalles están en [MIGRACION.md](MIGRACION.md#subir-a-producción).
+
+## 🔐 Seguridad
+
+- Las credenciales de MySQL y el token de Facebook viven **solo** en el
+  servidor, nunca llegan al navegador.
+- Todas las consultas usan sentencias preparadas (no hay concatenación de SQL).
+- Las contraseñas se guardan con bcrypt.
+- Las rutas de escritura exigen un token JWT válido.
+- Los archivos `.env` están en `.gitignore`: **nunca los subas a git**.
 
 ## 📞 Soporte
 

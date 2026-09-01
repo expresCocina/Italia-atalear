@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState, useRef } from 'react'
-import { getSetting } from '../../lib/supabase'
+import { getSetting } from '../../lib/api'
 import { Sparkles, ChevronLeft, ChevronRight } from 'lucide-react'
 
 export default function VideoShowcase() {

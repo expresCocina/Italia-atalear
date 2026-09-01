@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { MapPin, Clock, Phone, Mail } from 'lucide-react'
-import { getSetting } from '../../lib/supabase'
+import { getSetting } from '../../lib/api'
 
 export default function About() {
     const [storeInfo, setStoreInfo] = useState({

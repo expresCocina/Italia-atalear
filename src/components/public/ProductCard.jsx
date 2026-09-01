@@ -5,7 +5,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { MessageCircle, ChevronLeft, ChevronRight, X, Expand } from 'lucide-react'
-import { getSetting } from '../../lib/supabase'
+import { getSetting } from '../../lib/api'
 import { trackContact } from '../../lib/fbPixel'
 
 export default function ProductCard({ product }) {

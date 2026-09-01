@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Variables de entorno (contienen secretos: NO subir a git)
+.env
+server/.env
+
+# Archivos subidos desde el panel
+server/uploads/*
+!server/uploads/.gitkeep
+server/data/*.csv

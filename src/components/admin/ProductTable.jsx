@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect } from 'react'
-import { getAllProducts, deleteProduct } from '../../lib/supabase'
+import { getAllProducts, deleteProduct } from '../../lib/api'
 import { Edit, Trash2, Eye, EyeOff, Loader2 } from 'lucide-react'
 
 export default function ProductTable({ onEdit, refreshTrigger }) {

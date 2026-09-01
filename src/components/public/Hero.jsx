@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { getSetting } from '../../lib/supabase'
+import { getSetting } from '../../lib/api'
 import { ChevronDown } from 'lucide-react'
 
 export default function Hero() {

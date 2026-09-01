@@ -5,7 +5,7 @@
 
 import { useState, useEffect } from 'react'
 import { Package, Settings, LogOut, Menu, X } from 'lucide-react'
-import { signOut, getSetting } from '../../lib/supabase'
+import { signOut, getSetting } from '../../lib/api'
 import { useNavigate } from 'react-router-dom'
 
 export default function Sidebar({ activeTab, setActiveTab }) {

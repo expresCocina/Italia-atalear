@@ -5,7 +5,7 @@
 
 import { useState, useEffect } from 'react'
 import { Save, Loader2 } from 'lucide-react'
-import { getSetting, upsertSetting } from '../../lib/supabase'
+import { getSetting, upsertSetting } from '../../lib/api'
 import VideoUpload from './VideoUpload'
 
 export default function SettingsForm() {

@@ -1,11 +1,11 @@
 /**
  * VideoUpload Component
- * Componente para subir videos a Supabase Storage
+ * Componente para subir videos al servidor
  */
 
 import { useState } from 'react'
 import { Upload, X, Loader2, Video, Trash2 } from 'lucide-react'
-import { supabase } from '../../lib/supabase'
+import { uploadVideo, deleteVideo } from '../../lib/api'
 
 export default function VideoUpload({ videoUrl, onVideoChange, label }) {
     const [uploading, setUploading] = useState(false)
@@ -35,30 +35,15 @@ export default function VideoUpload({ videoUrl, onVideoChange, label }) {
         setProgress(0)
 
         try {
-            // Generar nombre único
-            const fileExt = file.name.split('.').pop()
-            const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`
-            const filePath = `${fileName}`
-
-            // Subir archivo
-            const { data, error: uploadError } = await supabase.storage
-                .from('videos-italia')
-                .upload(filePath, file, {
-                    cacheControl: '3600',
-                    upsert: false
-                })
+            // Subir archivo (el servidor le asigna un nombre único)
+            const { url, error: uploadError } = await uploadVideo(file)
 
             if (uploadError) {
                 throw uploadError
             }
 
-            // Obtener URL pública
-            const { data: { publicUrl } } = supabase.storage
-                .from('videos-italia')
-                .getPublicUrl(filePath)
-
             // Notificar cambio
-            onVideoChange(publicUrl)
+            onVideoChange(url)
             setProgress(100)
         } catch (err) {
             console.error('Error uploading video:', err)
@@ -74,13 +59,7 @@ export default function VideoUpload({ videoUrl, onVideoChange, label }) {
         if (!confirm('¿Estás seguro de eliminar este video?')) return
 
         try {
-            // Extraer el nombre del archivo de la URL
-            const fileName = videoUrl.split('/').pop()
-
-            // Eliminar del storage
-            const { error: deleteError } = await supabase.storage
-                .from('videos-italia')
-                .remove([fileName])
+            const { error: deleteError } = await deleteVideo(videoUrl)
 
             if (deleteError) {
                 console.error('Error deleting video:', deleteError)

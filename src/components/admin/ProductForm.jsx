@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect } from 'react'
-import { getAllCategories, createProduct, updateProduct } from '../../lib/supabase'
+import { getAllCategories, createProduct, updateProduct } from '../../lib/api'
 import ImageUpload from './ImageUpload'
 import { Save, X, Images } from 'lucide-react'
 
