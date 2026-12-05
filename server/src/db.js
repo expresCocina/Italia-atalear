@@ -23,7 +23,10 @@ const obtenerPool = () => {
     }
 
     pool = new pg.Pool({
-        connectionString: config.databaseUrl,
+        // Neon entrega la URL con sslmode=require, que pg hoy trata como
+        // verify-full (comprueba el certificado). Se deja explícito para que
+        // una versión futura de pg no lo rebaje, y no avise en cada arranque.
+        connectionString: config.databaseUrl.replace('sslmode=require', 'sslmode=verify-full'),
         max: 5,
         idleTimeoutMillis: 5_000,
         connectionTimeoutMillis: 10_000,
