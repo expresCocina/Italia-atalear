@@ -1,7 +1,5 @@
 /**
  * Rutas de configuración (tabla settings, clave/valor).
- *
- * `key` es palabra reservada en MySQL, por eso va siempre entre backticks.
  */
 
 import { Router } from 'express'
@@ -18,7 +16,7 @@ const router = Router()
  */
 router.get('/', async (_req, res, next) => {
     try {
-        res.json({ data: await query('SELECT * FROM settings') })
+        res.json({ data: await query('SELECT * FROM settings ORDER BY key') })
     } catch (err) {
         next(err)
     }
@@ -31,7 +29,7 @@ router.get('/', async (_req, res, next) => {
  */
 router.get('/:key', async (req, res, next) => {
     try {
-        const row = await queryOne('SELECT * FROM settings WHERE `key` = ?', [req.params.key])
+        const row = await queryOne('SELECT * FROM settings WHERE key = $1', [req.params.key])
         res.json({ data: row })
     } catch (err) {
         next(err)
@@ -48,15 +46,16 @@ router.put('/:key', requireAuth, async (req, res, next) => {
         const tipo = req.body.tipo || 'text'
         const descripcion = req.body.descripcion ?? null
 
-        const anterior = await queryOne('SELECT `value` FROM settings WHERE `key` = ?', [key])
+        const anterior = await queryOne('SELECT value FROM settings WHERE key = $1', [key])
 
-        await query(
-            `INSERT INTO settings (id, \`key\`, \`value\`, tipo, descripcion)
-             VALUES (?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                \`value\`   = VALUES(\`value\`),
-                tipo        = VALUES(tipo),
-                descripcion = COALESCE(VALUES(descripcion), descripcion)`,
+        const row = await queryOne(
+            `INSERT INTO settings (id, key, value, tipo, descripcion)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (key) DO UPDATE SET
+                value       = EXCLUDED.value,
+                tipo        = EXCLUDED.tipo,
+                descripcion = COALESCE(EXCLUDED.descripcion, settings.descripcion)
+             RETURNING *`,
             [randomUUID(), key, value, tipo, descripcion]
         )
 
@@ -66,7 +65,6 @@ router.put('/:key', requireAuth, async (req, res, next) => {
             await limpiarHuerfanos([anterior.value])
         }
 
-        const row = await queryOne('SELECT * FROM settings WHERE `key` = ?', [key])
         res.json({ data: [row] })
     } catch (err) {
         next(err)

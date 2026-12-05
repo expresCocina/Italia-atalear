@@ -1,9 +1,11 @@
 /**
  * Configuración central de la API.
- * Lee el archivo .env que está en la raíz de /server.
+ *
+ * En local lee server/.env. En Vercel no hay archivo: las variables llegan
+ * del proyecto (Settings → Environment Variables).
  */
 
-import 'dotenv/config'
+import dotenv from 'dotenv'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,36 +14,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const ROOT_DIR = path.resolve(__dirname, '..')
 export const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads')
 
-/**
- * Datos de conexión a MySQL.
- *
- * Se aceptan dos formatos, en este orden:
- *   1. Una URL completa (MYSQL_URL / DATABASE_URL), que es como suelen
- *      entregar la conexión los MySQL gestionados.
- *   2. Las variables DB_* del .env, una por dato.
- */
-const leerDatosDeConexion = () => {
-    const url = process.env.MYSQL_URL || process.env.DATABASE_URL
-
-    if (url) {
-        const u = new URL(url)
-        return {
-            host: u.hostname,
-            port: Number(u.port || 3306),
-            user: decodeURIComponent(u.username),
-            password: decodeURIComponent(u.password),
-            database: u.pathname.replace(/^\//, ''),
-        }
-    }
-
-    return {
-        host: process.env.DB_HOST || 'localhost',
-        port: Number(process.env.DB_PORT || 3306),
-        user: process.env.DB_USER || 'root',
-        password: process.env.DB_PASSWORD ?? '',
-        database: process.env.DB_NAME || 'italia_atelier',
-    }
-}
+dotenv.config({
+    path: process.env.DOTENV_CONFIG_PATH || path.join(ROOT_DIR, '.env'),
+    quiet: true,
+})
 
 export const config = {
     port: Number(process.env.PORT || 3001),
@@ -52,10 +28,12 @@ export const config = {
         .map((o) => o.trim())
         .filter(Boolean),
 
-    db: {
-        ...leerDatosDeConexion(),
-        ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
-    },
+    // Postgres. En Vercel la pone la integración de Neon.
+    databaseUrl: process.env.DATABASE_URL || '',
+
+    // Con este token los archivos van a Vercel Blob; sin él, a server/uploads
+    // (solo sirve en local: en Vercel el disco es de solo lectura).
+    blobToken: process.env.BLOB_READ_WRITE_TOKEN || '',
 
     jwtSecret: process.env.JWT_SECRET || '',
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
@@ -67,9 +45,8 @@ export const config = {
 }
 
 /**
- * Solo la API necesita JWT_SECRET; los scripts de migración no.
- * Por eso se comprueba al arrancar el servidor y no al importar este módulo,
- * que también usan los scripts para saber cómo conectarse a MySQL.
+ * Solo la API necesita JWT_SECRET; los scripts de base de datos no.
+ * Por eso se comprueba al arrancar el servidor y no al importar este módulo.
  */
 export const exigirJwtSecret = () => {
     if (config.jwtSecret) return

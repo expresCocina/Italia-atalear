@@ -27,21 +27,21 @@ router.post('/login', async (req, res, next) => {
 
         // Tras varios fallos seguidos desde la misma IP se corta un rato, para
         // que nadie pueda probar contraseñas sin límite.
-        if (estaBloqueada(req.ip)) {
+        if (await estaBloqueada(req.ip)) {
             return res.status(429).json({
                 error: { message: 'Demasiados intentos fallidos. Espera unos minutos y vuelve a intentarlo.' },
             })
         }
 
-        const user = await queryOne('SELECT * FROM usuarios WHERE email = ?', [email])
+        const user = await queryOne('SELECT * FROM usuarios WHERE email = $1', [email])
 
         // Mismo mensaje exista o no el usuario, para no revelar qué correos hay dados de alta.
         if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-            anotarFallo(req.ip)
+            await anotarFallo(req.ip)
             return res.status(401).json({ error: { message: 'Credenciales incorrectas. Verifica tu correo y contraseña.' } })
         }
 
-        olvidarFallos(req.ip)
+        await olvidarFallos(req.ip)
         res.json({ user: publicUser(user), token: signToken(user) })
     } catch (err) {
         next(err)
@@ -67,7 +67,7 @@ router.post('/register', async (req, res, next) => {
         }
 
         const autorizado = await queryOne(
-            'SELECT * FROM registros_autorizados WHERE email = ?',
+            'SELECT * FROM registros_autorizados WHERE email = $1',
             [email]
         )
 
@@ -82,7 +82,7 @@ router.post('/register', async (req, res, next) => {
             })
         }
 
-        const existente = await queryOne('SELECT id FROM usuarios WHERE email = ?', [email])
+        const existente = await queryOne('SELECT id FROM usuarios WHERE email = $1', [email])
         if (existente) {
             return res.status(409).json({ error: { message: 'Este correo ya tiene una cuenta activa.' } })
         }
@@ -91,15 +91,15 @@ router.post('/register', async (req, res, next) => {
         const passwordHash = await bcrypt.hash(password, 10)
 
         await query(
-            'INSERT INTO usuarios (id, email, password_hash, rol) VALUES (?, ?, ?, ?)',
+            'INSERT INTO usuarios (id, email, password_hash, rol) VALUES ($1, $2, $3, $4)',
             [id, email, passwordHash, 'admin']
         )
         await query(
-            'UPDATE registros_autorizados SET registrado = 1 WHERE email = ?',
+            'UPDATE registros_autorizados SET registrado = true WHERE email = $1',
             [email]
         )
 
-        const user = await queryOne('SELECT * FROM usuarios WHERE id = ?', [id])
+        const user = await queryOne('SELECT * FROM usuarios WHERE id = $1', [id])
 
         // A diferencia de Supabase no hay confirmación por correo:
         // devolvemos la sesión directamente y el usuario entra al panel.
@@ -129,11 +129,11 @@ router.get('/authorized', async (req, res, next) => {
         }
 
         const row = await queryOne(
-            'SELECT id, email, registrado FROM registros_autorizados WHERE email = ?',
+            'SELECT id, email, registrado FROM registros_autorizados WHERE email = $1',
             [email]
         )
 
-        res.json({ data: row ? { ...row, registrado: Boolean(row.registrado) } : null })
+        res.json({ data: row })
     } catch (err) {
         next(err)
     }

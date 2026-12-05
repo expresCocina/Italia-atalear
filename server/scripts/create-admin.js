@@ -1,18 +1,16 @@
 /**
  * Crea (o actualiza la contraseña de) un usuario administrador,
- * y lo agrega a la whitelist de registros_autorizados.
+ * y lo agrega a la lista de registros_autorizados.
  *
  *   npm run db:admin
  *   npm run db:admin -- correo@dominio.com miContraseña
  */
 
-import 'dotenv/config'
 import readline from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import bcrypt from 'bcryptjs'
-import mysql from 'mysql2/promise'
-import { opcionesConexion, explicarError } from './_conexion.js'
-import { randomUUID } from 'node:crypto'
+import { query, cerrar } from '../src/db.js'
+import { explicarError } from './_errores.js'
 
 const main = async () => {
     let [email, password] = process.argv.slice(2)
@@ -29,34 +27,30 @@ const main = async () => {
     if (!email.includes('@')) throw new Error('El correo no es válido')
     if (String(password).length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres')
 
-    const conn = await mysql.createConnection(opcionesConexion())
+    const hash = await bcrypt.hash(password, 10)
 
-    try {
-        const hash = await bcrypt.hash(password, 10)
+    await query(
+        `INSERT INTO usuarios (email, password_hash, rol)
+         VALUES ($1, $2, 'admin')
+         ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, rol = 'admin'`,
+        [email, hash]
+    )
 
-        await conn.execute(
-            `INSERT INTO usuarios (id, email, password_hash, rol)
-             VALUES (?, ?, ?, 'admin')
-             ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), rol = 'admin'`,
-            [randomUUID(), email, hash]
-        )
+    // Que el correo quede también en la lista de autorizados, marcado como usado.
+    await query(
+        `INSERT INTO registros_autorizados (email, registrado)
+         VALUES ($1, true)
+         ON CONFLICT (email) DO UPDATE SET registrado = true`,
+        [email]
+    )
 
-        // Que el correo quede también en la whitelist, marcado como usado.
-        await conn.execute(
-            `INSERT INTO registros_autorizados (id, email, registrado)
-             VALUES (?, ?, 1)
-             ON DUPLICATE KEY UPDATE registrado = 1`,
-            [randomUUID(), email]
-        )
-
-        console.log(`\n✅ Administrador listo: ${email}`)
-        console.log('   Ya puedes entrar en /login\n')
-    } finally {
-        await conn.end()
-    }
+    console.log(`\n✅ Administrador listo: ${email}`)
+    console.log('   Ya puedes entrar en /login\n')
 }
 
-main().catch((err) => {
-    explicarError(err, )
-    process.exit(1)
-})
+main()
+    .catch((err) => {
+        explicarError(err)
+        process.exitCode = 1
+    })
+    .finally(cerrar)

@@ -1,10 +1,16 @@
 /**
- * Subida y borrado de archivos (reemplaza a Supabase Storage).
+ * Subida y borrado de archivos (fotos del catálogo y videos de la galería).
  *
- * Los archivos se guardan en /server/uploads/<carpeta>/ y se sirven como
- * estáticos desde <PUBLIC_URL>/uploads/<carpeta>/<archivo>. Se mantienen
- * los mismos nombres de "bucket" que usaba Supabase para no cambiar la
- * organización: fotos-catalogo y videos-italia.
+ * Según el almacén activo (ver archivos.js) la subida va por un camino u otro:
+ *
+ *   - Vercel Blob: el navegador sube el archivo DIRECTO a Blob. Aquí solo se
+ *     le entrega un permiso de un solo uso (POST /api/upload/blob). No puede
+ *     pasar por la API porque en Vercel una petición no admite más de 4,5 MB.
+ *
+ *   - Disco (local): el archivo llega a la API como multipart
+ *     (POST /api/upload/:bucket) y se guarda en server/uploads/<carpeta>/.
+ *
+ * El panel pregunta cuál toca con GET /api/upload/almacen.
  */
 
 import { Router } from 'express'
@@ -12,34 +18,66 @@ import multer from 'multer'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { handleUpload } from '@vercel/blob/client'
 import { config, UPLOADS_DIR } from '../config.js'
 import { requireAuth } from '../auth.js'
-import { eliminarSiHuerfano } from '../archivos.js'
+import { ALMACEN, CARPETAS, eliminarSiHuerfano } from '../archivos.js'
 
 const router = Router()
 
-// Carpetas permitidas y qué acepta cada una.
-const CARPETAS = {
-    'fotos-catalogo': {
-        mimes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'],
-        maxBytes: 5 * 1024 * 1024,       // 5 MB
-        etiqueta: 'imagen',
-    },
-    'videos-italia': {
-        mimes: ['video/mp4', 'video/webm', 'video/quicktime'],
-        maxBytes: 50 * 1024 * 1024,      // 50 MB
-        etiqueta: 'video',
-    },
-}
+const megas = (bytes) => Math.round(bytes / 1024 / 1024)
 
-// Crea las carpetas al arrancar para que la primera subida no falle.
-for (const carpeta of Object.keys(CARPETAS)) {
-    fs.mkdirSync(path.join(UPLOADS_DIR, carpeta), { recursive: true })
-}
+/**
+ * GET /api/upload/almacen   (admin)
+ */
+router.get('/almacen', requireAuth, (_req, res) => {
+    res.json({ data: { almacen: ALMACEN } })
+})
+
+/**
+ * POST /api/upload/blob   (admin)
+ *
+ * Lo llama la librería de Vercel Blob desde el navegador, con el nombre que
+ * tendrá el archivo ("fotos-catalogo/<algo>.jpg"). Se responde con un permiso
+ * que solo vale para esa carpeta, con sus formatos y su tamaño máximo.
+ */
+router.post('/blob', requireAuth, async (req, res) => {
+    if (ALMACEN !== 'blob') {
+        return res.status(400).json({ error: { message: 'Este servidor guarda los archivos en disco' } })
+    }
+
+    try {
+        const respuesta = await handleUpload({
+            token: config.blobToken,
+            request: req,
+            body: req.body,
+            onBeforeGenerateToken: async (pathname) => {
+                const [nombreCarpeta, archivo, ...resto] = String(pathname).split('/')
+                const carpeta = CARPETAS[nombreCarpeta]
+
+                if (!carpeta || resto.length > 0 || !/^[\w.-]+$/.test(archivo || '')) {
+                    throw new Error('Destino de archivo no válido')
+                }
+
+                return {
+                    allowedContentTypes: carpeta.mimes,
+                    maximumSizeInBytes: carpeta.maxBytes,
+                    // Sufijo aleatorio: evita colisiones y que se pueda adivinar una ruta.
+                    addRandomSuffix: true,
+                }
+            },
+        })
+
+        res.json(respuesta)
+    } catch (err) {
+        res.status(400).json({ error: { message: err.message } })
+    }
+})
 
 const storage = multer.diskStorage({
     destination: (req, _file, cb) => {
-        cb(null, path.join(UPLOADS_DIR, req.params.bucket))
+        const destino = path.join(UPLOADS_DIR, req.params.bucket)
+        fs.mkdir(destino, { recursive: true }, (err) => cb(err, destino))
     },
     filename: (_req, file, cb) => {
         // Nombre aleatorio: evita colisiones y que se pueda adivinar una ruta.
@@ -51,11 +89,10 @@ const storage = multer.diskStorage({
 const upload = multer({
     storage,
     // El límite duro es el mayor de los dos; el exacto por carpeta se
-    // comprueba en fileFilter, donde ya sabemos a qué bucket va.
-    limits: { fileSize: 50 * 1024 * 1024 },
+    // comprueba después, donde ya sabemos a qué carpeta va.
+    limits: { fileSize: Math.max(...Object.values(CARPETAS).map((c) => c.maxBytes)) },
     fileFilter: (req, file, cb) => {
         const carpeta = CARPETAS[req.params.bucket]
-        if (!carpeta) return cb(new Error('Carpeta de destino no válida'))
         if (!carpeta.mimes.includes(file.mimetype)) {
             return cb(new Error(`Formato no válido para ${carpeta.etiqueta}. Permitidos: ${carpeta.mimes.join(', ')}`))
         }
@@ -66,16 +103,19 @@ const upload = multer({
 /**
  * POST /api/upload/:bucket   (admin)  — campo multipart: "file"
  */
-router.post('/:bucket', requireAuth, (req, res, next) => {
+router.post('/:bucket', requireAuth, (req, res) => {
     const carpeta = CARPETAS[req.params.bucket]
     if (!carpeta) {
         return res.status(400).json({ error: { message: 'Carpeta de destino no válida' } })
+    }
+    if (ALMACEN !== 'disco') {
+        return res.status(400).json({ error: { message: 'Este servidor recibe los archivos por Vercel Blob' } })
     }
 
     upload.single('file')(req, res, (err) => {
         if (err) {
             const message = err.code === 'LIMIT_FILE_SIZE'
-                ? `El archivo supera el máximo permitido (${Math.round(carpeta.maxBytes / 1024 / 1024)}MB)`
+                ? `El archivo supera el máximo permitido (${megas(carpeta.maxBytes)}MB)`
                 : err.message
             return res.status(400).json({ error: { message } })
         }
@@ -88,7 +128,7 @@ router.post('/:bucket', requireAuth, (req, res, next) => {
         if (req.file.size > carpeta.maxBytes) {
             fs.unlink(req.file.path, () => { })
             return res.status(400).json({
-                error: { message: `El ${carpeta.etiqueta} supera el máximo de ${Math.round(carpeta.maxBytes / 1024 / 1024)}MB` },
+                error: { message: `El ${carpeta.etiqueta} supera el máximo de ${megas(carpeta.maxBytes)}MB` },
             })
         }
 
@@ -106,8 +146,8 @@ router.post('/:bucket', requireAuth, (req, res, next) => {
  * producto ni configuración: el panel la llama para descartar lo que se
  * subió y al final no se guardó, y el servidor es quien decide.
  *
- * Si la URL apunta a otro sitio (una imagen antigua alojada fuera) o el
- * archivo sigue en uso, no se borra nada y se responde OK con el motivo.
+ * Si la URL apunta a otro sitio (una imagen alojada fuera) o el archivo
+ * sigue en uso, no se borra nada y se responde OK con el motivo.
  */
 router.delete('/', requireAuth, async (req, res) => {
     const url = String(req.query.url || '')

@@ -1,40 +1,33 @@
 /**
  * Freno a los intentos fallidos de inicio de sesión, por IP.
  *
- * Vive en memoria: vale para un solo proceso. Si la API llega a correr en
- * varias instancias a la vez, el conteo hay que llevarlo a la base de datos.
+ * La cuenta se lleva en la base de datos (tabla intentos_login) y no en
+ * memoria: en Vercel la API corre en varias instancias que no comparten nada.
  */
 
-const VENTANA_MS = 15 * 60 * 1000
+import { query, queryOne } from './db.js'
+
+const VENTANA = '15 minutes'
 const MAX_FALLOS = 10
 
-const fallos = new Map()   // ip -> { cuenta, caduca }
+export const estaBloqueada = async (ip) =>
+    Boolean(await queryOne(
+        'SELECT 1 FROM intentos_login WHERE ip = $1 AND caduca > now() AND cuenta >= $2',
+        [ip, MAX_FALLOS]
+    ))
 
-const vigente = (ip) => {
-    const registro = fallos.get(ip)
-    if (registro && registro.caduca <= Date.now()) {
-        fallos.delete(ip)
-        return null
-    }
-    return registro ?? null
+export const anotarFallo = async (ip) => {
+    // De paso se barren los registros vencidos, para que la tabla no crezca.
+    await query('DELETE FROM intentos_login WHERE caduca <= now()')
+
+    await query(
+        `INSERT INTO intentos_login (ip, cuenta, caduca)
+         VALUES ($1, 1, now() + $2::interval)
+         ON CONFLICT (ip) DO UPDATE SET cuenta = intentos_login.cuenta + 1`,
+        [ip, VENTANA]
+    )
 }
 
-export const estaBloqueada = (ip) => (vigente(ip)?.cuenta ?? 0) >= MAX_FALLOS
-
-export const anotarFallo = (ip) => {
-    const registro = vigente(ip)
-    if (registro) registro.cuenta += 1
-    else fallos.set(ip, { cuenta: 1, caduca: Date.now() + VENTANA_MS })
+export const olvidarFallos = async (ip) => {
+    await query('DELETE FROM intentos_login WHERE ip = $1', [ip])
 }
-
-export const olvidarFallos = (ip) => {
-    fallos.delete(ip)
-}
-
-// Barrido periódico para que el mapa no crezca sin límite.
-setInterval(() => {
-    const ahora = Date.now()
-    for (const [ip, registro] of fallos) {
-        if (registro.caduca <= ahora) fallos.delete(ip)
-    }
-}, VENTANA_MS).unref()

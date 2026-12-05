@@ -1,5 +1,10 @@
 /**
- * Archivos subidos (server/uploads): localizarlos, saber si se usan y borrarlos.
+ * Archivos subidos (fotos y videos): dónde se guardan, saber si se usan y
+ * borrarlos.
+ *
+ * Hay dos almacenes y siempre está activo uno solo:
+ *   - Vercel Blob, cuando existe BLOB_READ_WRITE_TOKEN (producción);
+ *   - la carpeta server/uploads, cuando no (desarrollo en local).
  *
  * Regla única: un archivo solo se borra cuando ya no lo referencia ningún
  * producto ni ninguna configuración. Así el panel no puede dejar un producto
@@ -8,19 +13,44 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { UPLOADS_DIR } from './config.js'
+import { del } from '@vercel/blob'
+import { config, UPLOADS_DIR } from './config.js'
 import { queryOne } from './db.js'
+
+/** Carpetas permitidas y qué acepta cada una. */
+export const CARPETAS = {
+    'fotos-catalogo': {
+        mimes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'],
+        maxBytes: 5 * 1024 * 1024,       // 5 MB
+        etiqueta: 'imagen',
+    },
+    'videos-italia': {
+        mimes: ['video/mp4', 'video/webm', 'video/quicktime'],
+        maxBytes: 50 * 1024 * 1024,      // 50 MB
+        etiqueta: 'video',
+    },
+}
+
+export const ALMACEN = config.blobToken ? 'blob' : 'disco'
 
 const MARCA = '/uploads/'
 const RAIZ = path.resolve(UPLOADS_DIR)
+const DOMINIO_BLOB = '.public.blob.vercel-storage.com'
 
 /**
- * Parte de la URL que identifica al archivo dentro de uploads
- * ("fotos-catalogo/abc.png"). Devuelve null si la URL no es de este servidor,
- * por ejemplo una imagen antigua alojada en otro sitio.
+ * Parte de la URL que identifica al archivo dentro del almacén activo
+ * ("fotos-catalogo/abc.png"). Devuelve null si la URL no es de ese almacén,
+ * por ejemplo una imagen alojada en otro sitio.
  */
 const rutaRelativa = (url) => {
     const texto = String(url || '')
+
+    if (ALMACEN === 'blob') {
+        if (!URL.canParse(texto)) return null
+        const { hostname, pathname } = new URL(texto)
+        return hostname.endsWith(DOMINIO_BLOB) ? pathname.slice(1) || null : null
+    }
+
     const indice = texto.indexOf(MARCA)
     if (indice === -1) return null
     return texto.slice(indice + MARCA.length).split('?')[0] || null
@@ -38,18 +68,18 @@ const rutaEnDisco = (relativa) => {
 /** ¿Algún producto o configuración sigue usando este archivo? */
 const estaEnUso = async (relativa) => {
     // Se compara por el final de la URL y no por la URL entera, para que siga
-    // valiendo aunque cambie el dominio de la API (PUBLIC_URL).
-    const patron = `%${MARCA}${relativa.replace(/[\\%_]/g, '\\$&')}`
+    // valiendo aunque cambie el dominio desde el que se sirve.
+    const patron = `%/${relativa.replace(/[\\%_]/g, '\\$&')}`
 
     const enProducto = await queryOne(
         `SELECT id FROM productos_catalogo
-          WHERE imagen_url LIKE ? OR imagen_url_2 LIKE ? OR imagen_url_3 LIKE ? OR imagen_url_4 LIKE ?
+          WHERE imagen_url LIKE $1 OR imagen_url_2 LIKE $1 OR imagen_url_3 LIKE $1 OR imagen_url_4 LIKE $1
           LIMIT 1`,
-        [patron, patron, patron, patron]
+        [patron]
     )
     if (enProducto) return true
 
-    return Boolean(await queryOne('SELECT id FROM settings WHERE `value` LIKE ? LIMIT 1', [patron]))
+    return Boolean(await queryOne('SELECT id FROM settings WHERE value LIKE $1 LIMIT 1', [patron]))
 }
 
 /**
@@ -63,10 +93,15 @@ export const eliminarSiHuerfano = async (url) => {
         return { deleted: false, reason: 'La URL no pertenece a este servidor' }
     }
 
-    const destino = rutaEnDisco(relativa)
+    const destino = ALMACEN === 'disco' ? rutaEnDisco(relativa) : null
 
     if (await estaEnUso(relativa)) {
         return { deleted: false, reason: 'El archivo sigue en uso' }
+    }
+
+    if (ALMACEN === 'blob') {
+        await del(url, { token: config.blobToken })
+        return { deleted: true }
     }
 
     try {

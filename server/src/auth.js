@@ -41,7 +41,7 @@ export const requireAuth = async (req, res, next) => {
     try {
         const payload = jwt.verify(token, config.jwtSecret)
         const user = await queryOne(
-            'SELECT id, email, rol, created_at FROM usuarios WHERE id = ?',
+            'SELECT id, email, rol, created_at FROM usuarios WHERE id = $1',
             [payload.sub]
         )
 
@@ -77,7 +77,7 @@ export const optionalAuth = async (req, _res, next) => {
 
     try {
         req.user = await queryOne(
-            'SELECT id, email, rol, created_at FROM usuarios WHERE id = ?',
+            'SELECT id, email, rol, created_at FROM usuarios WHERE id = $1',
             [payload.sub]
         )
         next()

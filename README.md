@@ -16,7 +16,7 @@ Sitio web completo para Italia Atelier, una sastrería de alta gama en Bogotá, 
 - 🔐 Autenticación propia con JWT
 - 🛡️ Rutas protegidas
 - ➕ Crear, editar y eliminar productos
-- 🖼️ Carga de imágenes y videos al servidor
+- 🖼️ Carga de imágenes y videos
 - ⚙️ Configuraciones dinámicas (logo, redes, textos)
 - 🗑️ Cola de eliminación para Facebook Catalog
 
@@ -25,39 +25,58 @@ Sitio web completo para Italia Atelier, una sastrería de alta gama en Bogotá, 
 - **Frontend**: React 19 + Vite
 - **Estilos**: Tailwind CSS
 - **Backend**: Node.js + Express (carpeta `server/`)
-- **Base de datos**: MySQL 8
+- **Base de datos**: PostgreSQL (Neon en producción)
+- **Archivos**: Vercel Blob en producción, carpeta `server/uploads/` en local
 - **Autenticación**: JWT + bcrypt
+- **Hosting**: Vercel (la web y la API en el mismo proyecto)
 - **Routing**: React Router DOM
 - **Iconos**: Lucide React
 
 ## 🏗️ Arquitectura
 
+Todo vive en un solo proyecto de Vercel, bajo el mismo dominio:
+
 ```
-Navegador ──fetch + token JWT──> API Express (server/)
-                                     ├─ MySQL            (datos)
-                                     ├─ server/uploads/  (imágenes y videos)
-                                     └─ Facebook CAPI
+www.italiatelier.com
+ ├─ /            la web (React, archivos estáticos de dist/)
+ └─ /api/*       la API (Express, corre como función: api/index.js)
+                   ├─ PostgreSQL (Neon)     datos
+                   ├─ Vercel Blob           fotos y videos
+                   └─ Facebook CAPI
 ```
 
 El frontend nunca habla con la base de datos directamente: todo pasa por la
 API, que es quien tiene las credenciales.
 
+Las fotos y los videos no pasan por la API: el navegador los sube directo a
+Vercel Blob con un permiso de un solo uso que la API entrega tras comprobar la
+sesión (una petición a una función de Vercel no puede pesar más de 4,5 MB).
+
 ## 📋 Requisitos Previos
 
 1. Node.js 20+ instalado
-2. Un servidor MySQL 8 (local con Laragon/XAMPP, o remoto)
+2. Un PostgreSQL para desarrollo (lo más simple: Docker)
 
-## ⚙️ Configuración
-
-### 1. Backend (API + base de datos)
+## ⚙️ Configuración en local
 
 ```bash
-cd server
 npm install
-cp .env.example .env      # y completa los datos de MySQL
-npm run db:setup          # crea la base de datos y las tablas
+
+# 1. Base de datos de desarrollo
+docker run -d --name italia-atelier-pg -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=italia_atelier -p 5435:5432 postgres:17-alpine
+
+# 2. Variables de entorno
+cp server/.env.example server/.env    # la API  (pon un JWT_SECRET propio)
+cp .env.example .env                  # la web  (VITE_API_URL=http://localhost:3001)
+
+# 3. Tablas, datos iniciales y tu usuario
+npm run db:setup          # crea las tablas, 4 categorías y la configuración base
 npm run db:admin          # crea tu usuario administrador
-npm run dev               # http://localhost:3001
+
+# 4. Arrancar (dos terminales)
+npm run api               # API  -> http://localhost:3001
+npm run dev               # web  -> http://localhost:5173
 ```
 
 Genera un `JWT_SECRET` propio para `server/.env`:
@@ -66,16 +85,8 @@ Genera un `JWT_SECRET` propio para `server/.env`:
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-### 2. Frontend
-
-```bash
-npm install
-cp .env.example .env      # VITE_API_URL=http://localhost:3001
-npm run dev               # http://localhost:5173
-```
-
-> ¿Vienes de la versión con Supabase? Lee **[MIGRACION.md](MIGRACION.md)** para
-> traer tus productos, categorías, configuraciones e imágenes.
+En local las fotos se guardan en `server/uploads/`. Para probar contra Vercel
+Blob basta con poner `BLOB_READ_WRITE_TOKEN` en `server/.env`.
 
 ## 🌐 Rutas
 
@@ -110,30 +121,44 @@ npm run dev               # http://localhost:5173
 
 ### Autorizar a un nuevo administrador
 
-Solo pueden registrarse los correos que estén en `registros_autorizados`:
+Solo pueden registrarse los correos que estén en `registros_autorizados`.
+Agrega el correo y esa persona crea su contraseña en `/register`:
 
 ```sql
-INSERT INTO registros_autorizados (id, email, registrado)
-VALUES (UUID(), 'nuevo@italiatelier.com', 0);
+INSERT INTO registros_autorizados (email) VALUES ('nuevo@italiatelier.com');
 ```
+
+En producción se ejecuta en el editor SQL de Neon (Vercel → Storage → la base
+de datos → **Open in Neon** → SQL Editor).
 
 ## 🗄️ Base de Datos
 
 ### Tablas
 
 - `usuarios` - Administradores (contraseñas con bcrypt)
-- `registros_autorizados` - Lista blanca de correos que pueden registrarse
+- `registros_autorizados` - Lista de correos que pueden registrarse
 - `productos_catalogo` - Productos del catálogo
 - `categorias` - Categorías de productos
 - `settings` - Configuraciones dinámicas del sitio
 - `facebook_delete_queue` - Cola de eliminación para Facebook
+- `intentos_login` - Freno a los intentos fallidos de inicio de sesión
 
-El esquema completo está en [`server/sql/schema.sql`](server/sql/schema.sql).
+El esquema completo está en [`server/sql/schema.sql`](server/sql/schema.sql) y
+los datos iniciales en [`server/sql/seed.sql`](server/sql/seed.sql). Los dos se
+pueden volver a ejecutar sin perder datos (`npm run db:setup`).
 
-### Trigger Automático
+### Triggers
 
-Cuando eliminas un producto, un trigger de MySQL lo agrega automáticamente a
-`facebook_delete_queue` para la integración con Facebook Catalog.
+- Cuando eliminas un producto, un trigger lo agrega a `facebook_delete_queue`
+  para la integración con Facebook Catalog.
+- `updated_at` se actualiza solo en cada cambio.
+
+### Archivos subidos
+
+Un archivo solo se borra cuando ya no lo usa ningún producto ni ninguna
+configuración. El panel pide el borrado y el servidor decide: así nunca queda
+un producto apuntando a una foto que ya no existe, y lo que se sube y no se
+guarda no se acumula.
 
 ## 🎨 Diseño
 
@@ -147,42 +172,96 @@ Cuando eliminas un producto, un trigger de MySQL lo agrega automáticamente a
 - **Títulos**: Playfair Display (serif elegante)
 - **Texto**: Inter (sans moderna)
 
-## 📦 Build para Producción
+## 🚀 Despliegue (Vercel)
+
+Cada `git push` a `main` despliega la web y la API juntas. No hay nada más que
+subir a mano.
+
+| Pieza | Dónde está | Cómo llega al proyecto |
+|---|---|---|
+| Web | `dist/` (build de Vite) | Vercel la construye con `npm run build` |
+| API | `api/index.js` → `server/src/app.js` | `vercel.json` le envía todo `/api/*` |
+| Base de datos | Neon (Vercel → Storage) | Variable `DATABASE_URL`, la pone la integración |
+| Fotos y videos | Vercel Blob (Vercel → Storage) | Variable `BLOB_READ_WRITE_TOKEN`, la pone el almacén |
+
+### Variables de entorno en Vercel
+
+| Variable | Para qué |
+|---|---|
+| `DATABASE_URL` | Conexión a Postgres (automática, de Neon) |
+| `BLOB_READ_WRITE_TOKEN` | Almacén de archivos (automática, de Blob) |
+| `JWT_SECRET` | Firma de las sesiones del panel |
+| `FACEBOOK_PIXEL_ID` / `FACEBOOK_ACCESS_TOKEN` | Conversions API (opcional: sin token no se envía nada) |
+
+`VITE_API_URL` **no** se define en Vercel: la web llama a `/api` en su mismo
+dominio.
+
+### Preparar una base de datos nueva
+
+Con `DATABASE_URL` apuntando a la base (por ejemplo tras `vercel env pull`):
 
 ```bash
-npm run build
+npm run db:setup
+npm run db:admin -- correo@dominio.com unaContraseña
 ```
 
-Los archivos optimizados estarán en la carpeta `dist/`
+Para comprobar que todo responde: `https://www.italiatelier.com/api/health`
+debe devolver `{"ok":true,"db":"up"}`.
 
-## 🚀 Despliegue
+## 🔌 Referencia de la API
 
-Son **dos** despliegues: la web estática y la API.
+| Método | Ruta | Sesión | Qué hace |
+|---|---|---|---|
+| GET | `/api/health` | — | Estado de la API y la base |
+| POST | `/api/auth/login` | — | Iniciar sesión, devuelve el token |
+| POST | `/api/auth/register` | — | Registro (solo correos autorizados) |
+| GET | `/api/auth/me` | ✔ | Usuario de la sesión actual |
+| GET | `/api/auth/authorized?email=` | — | ¿Este correo está autorizado? |
+| GET | `/api/productos` | — | Catálogo público (solo activos) |
+| GET | `/api/productos?todos=1` | ✔ | Todos, incluidos los ocultos, para el panel |
+| POST | `/api/productos` | ✔ | Crear producto |
+| PUT | `/api/productos/:id` | ✔ | Editar producto |
+| DELETE | `/api/productos/:id` | ✔ | Borrar (se encola para Facebook y se eliminan sus fotos) |
+| GET | `/api/categorias` | — | Categorías activas |
+| GET | `/api/categorias?todas=1` | — | Todas las categorías |
+| POST / PUT / DELETE | `/api/categorias[/:id]` | ✔ | Crear, editar o borrar una categoría |
+| GET | `/api/settings` | — | Toda la configuración del sitio |
+| GET | `/api/settings/:key` | — | Una clave |
+| PUT | `/api/settings/:key` | ✔ | Guardar una clave |
+| GET | `/api/upload/almacen` | ✔ | Dónde se guardan los archivos: `blob` o `disco` |
+| POST | `/api/upload/blob` | ✔ | Permiso para subir un archivo directo a Vercel Blob |
+| POST | `/api/upload/:carpeta` | ✔ | Subir archivo a disco, solo en local (`fotos-catalogo` o `videos-italia`) |
+| DELETE | `/api/upload?url=` | ✔ | Borrar archivo, solo si ya no lo usa ningún producto ni ajuste |
+| POST | `/api/capi` | — | Evento a Facebook Conversions API |
 
-### La web (Vercel / Netlify)
-
-1. Build command: `npm run build`, publish directory: `dist`
-2. Variable de entorno: `VITE_API_URL=https://api.tudominio.com`
-
-### La API (VPS o hosting con Node y MySQL)
-
-1. Sube la carpeta `server/`
-2. Configura las variables de `server/.env.example` en el servidor
-3. Arranca con `npm start`
-4. **Importante**: `server/uploads/` necesita disco persistente. Si el hosting
-   reconstruye el servidor en cada despliegue, esa carpeta debe estar en un
-   volumen, o las imágenes se pierden.
-
-Los detalles están en [MIGRACION.md](MIGRACION.md#subir-a-producción).
+Límites de subida: imágenes hasta 5 MB (JPG, PNG, WebP, GIF, AVIF) y videos
+hasta 50 MB (MP4, WebM, MOV).
 
 ## 🔐 Seguridad
 
-- Las credenciales de MySQL y el token de Facebook viven **solo** en el
-  servidor, nunca llegan al navegador.
-- Todas las consultas usan sentencias preparadas (no hay concatenación de SQL).
+- Las credenciales de la base, el token de Blob y el de Facebook viven **solo**
+  en el servidor, nunca llegan al navegador.
+- Todas las consultas usan parámetros (no hay concatenación de SQL).
 - Las contraseñas se guardan con bcrypt.
 - Las rutas de escritura exigen un token JWT válido.
+- Tras 10 inicios de sesión fallidos desde una misma IP, se bloquea 15 minutos.
 - Los archivos `.env` están en `.gitignore`: **nunca los subas a git**.
+
+## 🛠️ Problemas frecuentes
+
+**`/api/health` responde `db: down`**
+Falta `DATABASE_URL` o la base no responde. En Vercel: Storage → comprobar que
+la base de Neon está conectada al proyecto.
+
+**En local: `ECONNREFUSED` al arrancar la API**
+El contenedor de Postgres no está encendido (`docker start italia-atelier-pg`)
+o `DATABASE_URL` no apunta a él.
+
+**En local: la web carga pero sale vacía, con un error de CORS en la consola**
+La dirección de la web no está en `CORS_ORIGIN` de `server/.env`.
+
+**No se puede subir una foto en producción**
+El almacén de Blob no está conectado al proyecto (falta `BLOB_READ_WRITE_TOKEN`).
 
 ## 📞 Soporte
 

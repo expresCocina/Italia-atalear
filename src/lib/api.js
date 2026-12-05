@@ -1,10 +1,13 @@
 /**
  * Cliente de la API de Italia Atelier
- * Reemplaza a src/lib/supabase.js — mismas funciones, misma forma de
- * respuesta ({ data, error }), pero hablando con la API propia (Express + MySQL).
+ * Todas las funciones devuelven { data, error } y hablan con la API propia
+ * (Express + PostgreSQL, carpeta server/).
  */
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/$/, '')
+// En producción la API vive en el mismo dominio que la web (/api, en Vercel);
+// en desarrollo, en el servidor local. VITE_API_URL permite apuntar a otra.
+const API_URL = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:3001' : ''))
+    .replace(/\/$/, '')
 const TOKEN_KEY = 'italia_atelier_token'
 
 // =====================================================
@@ -164,10 +167,50 @@ export const getCurrentUser = async () => {
 }
 
 // =====================================================
-// STORAGE HELPERS  (reemplazan a Supabase Storage)
+// STORAGE HELPERS
 // =====================================================
 
+// Dónde guarda los archivos el servidor: 'blob' (Vercel Blob, producción) o
+// 'disco' (server/uploads, en local). Se pregunta una vez por sesión.
+let almacen = null
+
+const tipoDeAlmacen = () => {
+    if (!almacen) {
+        almacen = request('/api/upload/almacen')
+            .then(({ data }) => data.almacen)
+            .catch((error) => {
+                almacen = null   // que el siguiente intento reintente
+                throw error
+            })
+    }
+    return almacen
+}
+
+/**
+ * Sube el archivo directo del navegador a Vercel Blob. La API solo entrega el
+ * permiso (comprueba la sesión, la carpeta, el formato y el tamaño), porque
+ * en Vercel una petición a la API no puede pesar más de 4,5 MB.
+ */
+const subirABlob = async (file, carpeta) => {
+    const { upload } = await import('@vercel/blob/client')
+    const extension = (file.name.match(/\.[a-z0-9]{1,10}$/i)?.[0] || '').toLowerCase()
+
+    try {
+        const { url } = await upload(`${carpeta}/${crypto.randomUUID()}${extension}`, file, {
+            access: 'public',
+            handleUploadUrl: `${API_URL}/api/upload/blob`,
+            headers: { Authorization: `Bearer ${getToken()}` },
+        })
+        return url
+    } catch (error) {
+        console.error('Error al subir a Vercel Blob:', error)
+        throw { message: 'No se pudo subir el archivo. Revisa el formato y el tamaño, y vuelve a intentarlo.' }
+    }
+}
+
 const subirArchivo = async (file, carpeta) => {
+    if (await tipoDeAlmacen() === 'blob') return subirABlob(file, carpeta)
+
     const formData = new FormData()
     formData.append('file', file)
 
@@ -255,7 +298,7 @@ export const updateProduct = async (id, updates) =>
     })).data)
 
 /**
- * Eliminar producto (el trigger de MySQL lo encola en facebook_delete_queue)
+ * Eliminar producto (un trigger de la base lo encola en facebook_delete_queue)
  */
 export const deleteProduct = async (id) => {
     const { error } = await seguro(() => request(`/api/productos/${id}`, { method: 'DELETE' }))

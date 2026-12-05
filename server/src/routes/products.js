@@ -9,22 +9,29 @@
 
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
-import { query, queryOne } from '../db.js'
+import { query, queryOne, esUuid } from '../db.js'
 import { requireAuth, optionalAuth } from '../auth.js'
 import { limpiarHuerfanos } from '../archivos.js'
 
 const router = Router()
 
+// Un id que no tiene forma de uuid no puede existir.
+router.param('id', (_req, res, next, id) => {
+    if (esUuid(id)) return next()
+    res.status(404).json({ error: { message: 'Producto no encontrado' } })
+})
+
 const CAMPOS_IMAGEN = ['imagen_url', 'imagen_url_2', 'imagen_url_3', 'imagen_url_4']
-const SELECT_IMAGENES = `SELECT ${CAMPOS_IMAGEN.join(', ')} FROM productos_catalogo WHERE id = ?`
+const SELECT_IMAGENES = `SELECT ${CAMPOS_IMAGEN.join(', ')} FROM productos_catalogo WHERE id = $1`
 const imagenesDe = (fila) => CAMPOS_IMAGEN.map((campo) => fila[campo])
 
 /**
- * MySQL rechaza un categoria_id que no existe. Es un dato mal enviado, no un
- * fallo del servidor: se responde 400 con un mensaje que el panel pueda mostrar.
+ * Postgres rechaza un categoria_id que no existe (23503) o que ni siquiera
+ * tiene forma de id (22P02). Es un dato mal enviado, no un fallo del servidor:
+ * se responde 400 con un mensaje que el panel pueda mostrar.
  */
 const responderSiCategoriaInexistente = (err, res) => {
-    if (err?.code !== 'ER_NO_REFERENCED_ROW_2') return false
+    if (!['23503', '22P02'].includes(err?.code)) return false
     res.status(400).json({ error: { message: 'La categoría seleccionada no existe' } })
     return true
 }
@@ -58,7 +65,7 @@ const mapProducto = (row) => {
                 slug: cat_slug,
                 descripcion: cat_descripcion,
                 orden: cat_orden,
-                activo: Boolean(cat_activo),
+                activo: cat_activo,
             }
             : null,
     }
@@ -124,7 +131,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
  */
 router.get('/:id', optionalAuth, async (req, res, next) => {
     try {
-        const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = ?`, [req.params.id])
+        const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = $1`, [req.params.id])
         if (!row || (row.estado !== 'activo' && !req.user)) {
             return res.status(404).json({ error: { message: 'Producto no encontrado' } })
         }
@@ -150,12 +157,12 @@ router.post('/', requireAuth, async (req, res, next) => {
         const valores = [id, ...Object.values(datos)]
 
         await query(
-            `INSERT INTO productos_catalogo (${campos.map((c) => `\`${c}\``).join(', ')})
-             VALUES (${campos.map(() => '?').join(', ')})`,
+            `INSERT INTO productos_catalogo (${campos.join(', ')})
+             VALUES (${campos.map((_, i) => `$${i + 1}`).join(', ')})`,
             valores
         )
 
-        const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = ?`, [id])
+        const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = $1`, [id])
         res.status(201).json({ data: [mapProducto(row)] })
     } catch (err) {
         if (responderSiCategoriaInexistente(err, res)) return
@@ -182,8 +189,8 @@ router.put('/:id', requireAuth, async (req, res, next) => {
 
         await query(
             `UPDATE productos_catalogo
-                SET ${campos.map((c) => `\`${c}\` = ?`).join(', ')}
-              WHERE id = ?`,
+                SET ${campos.map((c, i) => `${c} = $${i + 1}`).join(', ')}
+              WHERE id = $${campos.length + 1}`,
             [...Object.values(datos), req.params.id]
         )
 
@@ -191,7 +198,7 @@ router.put('/:id', requireAuth, async (req, res, next) => {
         // el producto, y no antes: si el panel cancela, no se pierde nada.
         await limpiarHuerfanos(imagenesDe(anterior))
 
-        const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = ?`, [req.params.id])
+        const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = $1`, [req.params.id])
         res.json({ data: [mapProducto(row)] })
     } catch (err) {
         if (responderSiCategoriaInexistente(err, res)) return
@@ -201,8 +208,8 @@ router.put('/:id', requireAuth, async (req, res, next) => {
 
 /**
  * DELETE /api/productos/:id  (admin)
- * El trigger de MySQL lo encola solo en facebook_delete_queue.
- * Sus fotos se borran del disco si ningún otro producto las usa.
+ * Un trigger de la base lo encola solo en facebook_delete_queue.
+ * Sus fotos se borran si ningún otro producto las usa.
  */
 router.delete('/:id', requireAuth, async (req, res, next) => {
     try {
@@ -211,7 +218,7 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
             return res.status(404).json({ error: { message: 'Producto no encontrado' } })
         }
 
-        await query('DELETE FROM productos_catalogo WHERE id = ?', [req.params.id])
+        await query('DELETE FROM productos_catalogo WHERE id = $1', [req.params.id])
         await limpiarHuerfanos(imagenesDe(anterior))
 
         res.json({ data: { id: req.params.id } })

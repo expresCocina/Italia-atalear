@@ -4,12 +4,16 @@
 
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
-import { query, queryOne } from '../db.js'
+import { query, queryOne, esUuid } from '../db.js'
 import { requireAuth } from '../auth.js'
 
 const router = Router()
 
-const mapCategoria = (row) => ({ ...row, activo: Boolean(row.activo) })
+// Un id que no tiene forma de uuid no puede existir.
+router.param('id', (_req, res, next, id) => {
+    if (esUuid(id)) return next()
+    res.status(404).json({ error: { message: 'Categoría no encontrada' } })
+})
 
 /**
  * GET /api/categorias          -> solo activas (web pública)
@@ -21,9 +25,9 @@ router.get('/', async (req, res, next) => {
 
         const rows = todas
             ? await query('SELECT * FROM categorias ORDER BY orden ASC')
-            : await query('SELECT * FROM categorias WHERE activo = 1 ORDER BY orden ASC')
+            : await query('SELECT * FROM categorias WHERE activo ORDER BY orden ASC')
 
-        res.json({ data: rows.map(mapCategoria) })
+        res.json({ data: rows })
     } catch (err) {
         next(err)
     }
@@ -39,28 +43,28 @@ router.post('/', requireAuth, async (req, res, next) => {
             return res.status(400).json({ error: { message: 'El nombre es obligatorio' } })
         }
 
-        const id = randomUUID()
         const slug = String(req.body.slug || nombre)
             .toLowerCase()
             .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[̀-ͯ]/g, '')
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-|-$/g, '')
 
-        await query(
-            'INSERT INTO categorias (id, nombre, slug, descripcion, orden, activo) VALUES (?, ?, ?, ?, ?, ?)',
+        const row = await queryOne(
+            `INSERT INTO categorias (id, nombre, slug, descripcion, orden, activo)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING *`,
             [
-                id,
+                randomUUID(),
                 nombre,
                 slug,
                 req.body.descripcion ?? null,
                 Number(req.body.orden ?? 0),
-                req.body.activo === false ? 0 : 1,
+                req.body.activo !== false,
             ]
         )
 
-        const row = await queryOne('SELECT * FROM categorias WHERE id = ?', [id])
-        res.status(201).json({ data: [mapCategoria(row)] })
+        res.status(201).json({ data: [row] })
     } catch (err) {
         next(err)
     }
@@ -76,7 +80,7 @@ router.put('/:id', requireAuth, async (req, res, next) => {
 
         for (const campo of permitidos) {
             if (campo in req.body) {
-                datos[campo] = campo === 'activo' ? (req.body[campo] ? 1 : 0) : req.body[campo]
+                datos[campo] = campo === 'activo' ? Boolean(req.body[campo]) : req.body[campo]
             }
         }
 
@@ -85,18 +89,18 @@ router.put('/:id', requireAuth, async (req, res, next) => {
             return res.status(400).json({ error: { message: 'No hay campos para actualizar' } })
         }
 
-        const existe = await queryOne('SELECT id FROM categorias WHERE id = ?', [req.params.id])
-        if (!existe) {
+        const row = await queryOne(
+            `UPDATE categorias
+                SET ${campos.map((c, i) => `${c} = $${i + 1}`).join(', ')}
+              WHERE id = $${campos.length + 1}
+              RETURNING *`,
+            [...Object.values(datos), req.params.id]
+        )
+        if (!row) {
             return res.status(404).json({ error: { message: 'Categoría no encontrada' } })
         }
 
-        await query(
-            `UPDATE categorias SET ${campos.map((c) => `\`${c}\` = ?`).join(', ')} WHERE id = ?`,
-            [...Object.values(datos), req.params.id]
-        )
-
-        const row = await queryOne('SELECT * FROM categorias WHERE id = ?', [req.params.id])
-        res.json({ data: [mapCategoria(row)] })
+        res.json({ data: [row] })
     } catch (err) {
         next(err)
     }
@@ -108,7 +112,7 @@ router.put('/:id', requireAuth, async (req, res, next) => {
  */
 router.delete('/:id', requireAuth, async (req, res, next) => {
     try {
-        await query('DELETE FROM categorias WHERE id = ?', [req.params.id])
+        await query('DELETE FROM categorias WHERE id = $1', [req.params.id])
         res.json({ data: { id: req.params.id } })
     } catch (err) {
         next(err)

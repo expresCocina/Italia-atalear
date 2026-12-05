@@ -1,0 +1,10 @@
+# Lo que NO debe subirse a Vercel al desplegar desde esta carpeta con la CLI
+# (`vercel deploy`). La CLI no lee .gitignore: sin este archivo sube también
+# los .env locales, con sus secretos.
+.env
+.env.*
+server/.env
+server/.env.*
+server/uploads
+dist
+.playwright-mcp
