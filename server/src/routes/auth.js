@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs'
 import { randomUUID } from 'node:crypto'
 import { query, queryOne } from '../db.js'
 import { requireAuth, signToken, publicUser } from '../auth.js'
+import { estaBloqueada, anotarFallo, olvidarFallos } from '../intentos.js'
 
 const router = Router()
 
@@ -24,13 +25,23 @@ router.post('/login', async (req, res, next) => {
             return res.status(400).json({ error: { message: 'Correo y contraseña son obligatorios' } })
         }
 
+        // Tras varios fallos seguidos desde la misma IP se corta un rato, para
+        // que nadie pueda probar contraseñas sin límite.
+        if (estaBloqueada(req.ip)) {
+            return res.status(429).json({
+                error: { message: 'Demasiados intentos fallidos. Espera unos minutos y vuelve a intentarlo.' },
+            })
+        }
+
         const user = await queryOne('SELECT * FROM usuarios WHERE email = ?', [email])
 
         // Mismo mensaje exista o no el usuario, para no revelar qué correos hay dados de alta.
         if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+            anotarFallo(req.ip)
             return res.status(401).json({ error: { message: 'Credenciales incorrectas. Verifica tu correo y contraseña.' } })
         }
 
+        olvidarFallos(req.ip)
         res.json({ user: publicUser(user), token: signToken(user) })
     } catch (err) {
         next(err)

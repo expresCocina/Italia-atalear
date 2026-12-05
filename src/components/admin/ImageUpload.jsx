@@ -5,11 +5,14 @@
 
 import { useState } from 'react'
 import { Upload, X, Loader2 } from 'lucide-react'
-import { uploadImage, deleteImage } from '../../lib/api'
+import { uploadImage } from '../../lib/api'
 
 export default function ImageUpload({ currentImage, onImageChange }) {
     const [uploading, setUploading] = useState(false)
-    const [preview, setPreview] = useState(currentImage || '')
+
+    // La vista previa sale de la prop, no de un estado propio: así, al editar
+    // un producto, se ven las fotos que ya tiene.
+    const preview = currentImage || ''
 
     const handleFileSelect = async (e) => {
         const file = e.target.files?.[0]
@@ -30,12 +33,6 @@ export default function ImageUpload({ currentImage, onImageChange }) {
         setUploading(true)
 
         try {
-            // Eliminar imagen anterior si existe
-            if (currentImage) {
-                await deleteImage(currentImage)
-            }
-
-            // Subir nueva imagen
             const { url, error } = await uploadImage(file)
 
             if (error) {
@@ -45,7 +42,6 @@ export default function ImageUpload({ currentImage, onImageChange }) {
                 return
             }
 
-            setPreview(url)
             onImageChange(url)
         } catch (error) {
             console.error('Error:', error)
@@ -55,27 +51,15 @@ export default function ImageUpload({ currentImage, onImageChange }) {
         }
     }
 
-    const handleRemove = async () => {
+    // Quitar la foto solo la saca del formulario. El archivo lo borra el
+    // servidor cuando el producto se guarda sin ella; si se cancela, sigue ahí.
+    const handleRemove = () => {
         if (!preview) return
 
         const confirmed = confirm('¿Estás seguro de eliminar esta imagen?')
         if (!confirmed) return
 
-        setUploading(true)
-
-        try {
-            if (currentImage) {
-                await deleteImage(currentImage)
-            }
-
-            setPreview('')
-            onImageChange('')
-        } catch (error) {
-            console.error('Error al eliminar imagen:', error)
-            alert('Error al eliminar la imagen')
-        } finally {
-            setUploading(false)
-        }
+        onImageChange('')
     }
 
     return (

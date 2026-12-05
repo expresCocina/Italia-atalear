@@ -13,6 +13,7 @@ export default function Catalog() {
     const [categories, setCategories] = useState([])
     const [selectedCategory, setSelectedCategory] = useState('all')
     const [loading, setLoading] = useState(true)
+    const [loadFailed, setLoadFailed] = useState(false)
     const scrollContainerRef = useRef(null)
     const filtersRef = useRef(null)
 
@@ -21,7 +22,10 @@ export default function Catalog() {
     }, [])
 
     const loadData = async (attempt = 1) => {
-        if (attempt === 1) setLoading(true)
+        if (attempt === 1) {
+            setLoading(true)
+            setLoadFailed(false)
+        }
         try {
             const [productsResult, categoriesResult] = await Promise.all([
                 getActiveProducts(),
@@ -42,6 +46,7 @@ export default function Catalog() {
             } else {
                 setProducts([])
                 setCategories([])
+                setLoadFailed(true)
                 setLoading(false)
             }
         }
@@ -178,7 +183,23 @@ export default function Catalog() {
             )}
 
             {/* Carrusel de productos */}
-            {filteredProducts.length > 0 ? (
+            {loadFailed ? (
+                // No se pudo hablar con la API: no es lo mismo que "no hay prendas".
+                <div className="text-center py-32 max-w-sm mx-auto">
+                    <div className="w-16 h-16 border border-gray-100 flex items-center justify-center mx-auto mb-6">
+                        <div className="w-6 h-6 border border-gray-300 rotate-45"></div>
+                    </div>
+                    <p className="text-gray-400 font-light tracking-wide text-sm">
+                        No pudimos cargar la colección en este momento
+                    </p>
+                    <button
+                        onClick={() => loadData()}
+                        className="mt-6 text-xs uppercase tracking-widest text-gray-400 underline underline-offset-4 hover:text-gray-600 transition-colors"
+                    >
+                        Volver a intentar
+                    </button>
+                </div>
+            ) : filteredProducts.length > 0 ? (
                 <div className="relative group max-w-[1700px] mx-auto px-4 sm:px-8">
                     {/* Botón Izquierda */}
                     <button

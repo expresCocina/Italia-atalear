@@ -14,6 +14,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { config, UPLOADS_DIR } from '../config.js'
 import { requireAuth } from '../auth.js'
+import { eliminarSiHuerfano } from '../archivos.js'
 
 const router = Router()
 
@@ -101,37 +102,29 @@ router.post('/:bucket', requireAuth, (req, res, next) => {
 /**
  * DELETE /api/upload?url=...   (admin)
  *
- * Acepta la URL completa que guarda el producto. Si la URL apunta a otro
- * sitio (por ejemplo una imagen antigua que quedó en Supabase) no se
- * borra nada y se responde OK: el objetivo es que el producto pueda
- * seguir adelante sin romperse.
+ * Acepta la URL completa del archivo. Solo lo borra si ya no lo usa ningún
+ * producto ni configuración: el panel la llama para descartar lo que se
+ * subió y al final no se guardó, y el servidor es quien decide.
+ *
+ * Si la URL apunta a otro sitio (una imagen antigua alojada fuera) o el
+ * archivo sigue en uso, no se borra nada y se responde OK con el motivo.
  */
-router.delete('/', requireAuth, (req, res) => {
+router.delete('/', requireAuth, async (req, res) => {
     const url = String(req.query.url || '')
     if (!url) {
         return res.status(400).json({ error: { message: 'Falta la URL del archivo' } })
     }
 
-    const marca = '/uploads/'
-    const indice = url.indexOf(marca)
-    if (indice === -1) {
-        return res.json({ data: { deleted: false, reason: 'La URL no pertenece a este servidor' } })
-    }
-
-    const relativa = url.slice(indice + marca.length).split('?')[0]
-    const destino = path.resolve(UPLOADS_DIR, relativa)
-
-    // Cortafuegos contra path traversal (..%2F, ../, etc.).
-    if (!destino.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
-        return res.status(400).json({ error: { message: 'Ruta de archivo no válida' } })
-    }
-
-    fs.unlink(destino, (err) => {
-        if (err && err.code !== 'ENOENT') {
-            return res.status(500).json({ error: { message: 'No se pudo eliminar el archivo' } })
+    try {
+        res.json({ data: await eliminarSiHuerfano(url) })
+    } catch (err) {
+        // Intento de salir de la carpeta de uploads (..%2F, ../, etc.).
+        if (err.code === 'RUTA_INVALIDA') {
+            return res.status(400).json({ error: { message: err.message } })
         }
-        res.json({ data: { deleted: !err } })
-    })
+        console.error('❌ Borrado de archivo:', err.message)
+        res.status(500).json({ error: { message: 'No se pudo eliminar el archivo' } })
+    }
 })
 
 export default router

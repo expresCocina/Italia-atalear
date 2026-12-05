@@ -7,19 +7,25 @@
 
 SET NAMES utf8mb4;
 
--- Categorías por defecto
-INSERT INTO categorias (id, nombre, slug, orden, activo) VALUES
-    (UUID(), 'Trajes',      'trajes',      1, 1),
-    (UUID(), 'Camisas',     'camisas',     2, 1),
-    (UUID(), 'Pantalones',  'pantalones',  3, 1),
-    (UUID(), 'Accesorios',  'accesorios',  4, 1)
-ON DUPLICATE KEY UPDATE nombre = VALUES(nombre);
+-- Categorías por defecto.
+-- La tabla no tiene clave única sobre el slug (los datos importados podrían
+-- traer slugs repetidos o vacíos), así que cada una se inserta solo si su
+-- slug todavía no existe.
+INSERT INTO categorias (id, nombre, slug, orden, activo)
+SELECT UUID(), n.nombre, n.slug, n.orden, 1
+  FROM (
+            SELECT 'Trajes'     AS nombre, 'trajes'     AS slug, 1 AS orden
+      UNION ALL SELECT 'Camisas',    'camisas',    2
+      UNION ALL SELECT 'Pantalones', 'pantalones', 3
+      UNION ALL SELECT 'Accesorios', 'accesorios', 4
+  ) AS n
+ WHERE NOT EXISTS (SELECT 1 FROM categorias c WHERE c.slug = n.slug);
 
 -- Configuraciones que la web lee (las mismas claves que usaba Supabase)
 INSERT INTO settings (id, `key`, `value`, tipo, descripcion) VALUES
     (UUID(), 'site_logo',       '',                                                        'text', 'Logo del sitio'),
     (UUID(), 'whatsapp_number', '573222102194',                                            'text', 'Número de WhatsApp'),
-    (UUID(), 'store_address',   'Carrera 15 N 119-59 Local 207, Edificio Uni Rueda',       'text', 'Dirección de la tienda'),
+    (UUID(), 'store_address',   'Ak. 15 #119-11 Local 207, Usaquén, Bogotá',               'text', 'Dirección de la tienda'),
     (UUID(), 'store_hours',     'Lun - Sáb: 9:00 AM - 7:00 PM',                            'text', 'Horario de atención'),
     (UUID(), 'instagram_url',   'https://instagram.com/italiatelier',                      'text', 'URL de Instagram'),
     (UUID(), 'facebook_url',    'https://www.facebook.com/italia.atelier.2025/',           'text', 'URL de Facebook'),

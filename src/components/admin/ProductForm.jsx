@@ -3,8 +3,8 @@
  * Formulario para crear y editar productos con galería de 4 imágenes
  */
 
-import { useState, useEffect } from 'react'
-import { getAllCategories, createProduct, updateProduct } from '../../lib/api'
+import { useState, useEffect, useRef } from 'react'
+import { getAllCategories, createProduct, updateProduct, deleteImage } from '../../lib/api'
 import ImageUpload from './ImageUpload'
 import { Save, X, Images } from 'lucide-react'
 
@@ -22,6 +22,21 @@ export default function ProductForm({ product, onSuccess, onCancel }) {
         imagen_url_4: '',
         estado: 'activo',
     })
+
+    // Fotos subidas mientras el formulario está abierto. Al cerrarlo (guardar,
+    // cancelar o salir) se pide borrarlas todas: el servidor conserva las que
+    // quedaron en un producto y elimina las que no se llegaron a guardar.
+    const subidas = useRef(new Set())
+
+    useEffect(() => {
+        const pendientes = subidas.current
+        return () => pendientes.forEach((url) => deleteImage(url))
+    }, [])
+
+    const cambiarImagen = (campo) => (url) => {
+        if (url) subidas.current.add(url)
+        setFormData((actual) => ({ ...actual, [campo]: url }))
+    }
 
     useEffect(() => {
         loadCategories()
@@ -82,7 +97,7 @@ export default function ProductForm({ product, onSuccess, onCancel }) {
 
             if (result.error) {
                 console.error('Error:', result.error)
-                alert('Error al guardar el producto')
+                alert(result.error.message || 'Error al guardar el producto')
                 return
             }
 
@@ -133,7 +148,7 @@ export default function ProductForm({ product, onSuccess, onCancel }) {
                         </div>
                         <ImageUpload
                             currentImage={formData.imagen_url}
-                            onImageChange={(url) => setFormData({ ...formData, imagen_url: url })}
+                            onImageChange={cambiarImagen('imagen_url')}
                         />
                     </div>
 
@@ -144,7 +159,7 @@ export default function ProductForm({ product, onSuccess, onCancel }) {
                         </div>
                         <ImageUpload
                             currentImage={formData.imagen_url_2}
-                            onImageChange={(url) => setFormData({ ...formData, imagen_url_2: url })}
+                            onImageChange={cambiarImagen('imagen_url_2')}
                         />
                     </div>
 
@@ -155,7 +170,7 @@ export default function ProductForm({ product, onSuccess, onCancel }) {
                         </div>
                         <ImageUpload
                             currentImage={formData.imagen_url_3}
-                            onImageChange={(url) => setFormData({ ...formData, imagen_url_3: url })}
+                            onImageChange={cambiarImagen('imagen_url_3')}
                         />
                     </div>
 
@@ -166,7 +181,7 @@ export default function ProductForm({ product, onSuccess, onCancel }) {
                         </div>
                         <ImageUpload
                             currentImage={formData.imagen_url_4}
-                            onImageChange={(url) => setFormData({ ...formData, imagen_url_4: url })}
+                            onImageChange={cambiarImagen('imagen_url_4')}
                         />
                     </div>
                 </div>

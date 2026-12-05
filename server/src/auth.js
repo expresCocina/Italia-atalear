@@ -55,3 +55,33 @@ export const requireAuth = async (req, res, next) => {
         return res.status(401).json({ error: { message: 'Sesión expirada o inválida' } })
     }
 }
+
+/**
+ * Middleware para rutas públicas que muestran más cosas al administrador.
+ * Con un token válido carga req.user; sin token, o con uno caducado, deja
+ * pasar como visitante (req.user = null).
+ */
+export const optionalAuth = async (req, _res, next) => {
+    req.user = null
+
+    const header = req.headers.authorization || ''
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null
+    if (!token) return next()
+
+    let payload
+    try {
+        payload = jwt.verify(token, config.jwtSecret)
+    } catch {
+        return next()
+    }
+
+    try {
+        req.user = await queryOne(
+            'SELECT id, email, rol, created_at FROM usuarios WHERE id = ?',
+            [payload.sub]
+        )
+        next()
+    } catch (err) {
+        next(err)
+    }
+}

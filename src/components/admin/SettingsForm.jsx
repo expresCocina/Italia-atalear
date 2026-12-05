@@ -3,9 +3,9 @@
  * Formulario para configurar ajustes de la tienda
  */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Save, Loader2 } from 'lucide-react'
-import { getSetting, upsertSetting } from '../../lib/api'
+import { getSetting, upsertSetting, deleteVideo } from '../../lib/api'
 import VideoUpload from './VideoUpload'
 
 export default function SettingsForm() {
@@ -22,6 +22,21 @@ export default function SettingsForm() {
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState({ type: '', text: '' })
+
+    // Videos subidos mientras esta pantalla está abierta. Al salir se pide
+    // borrarlos todos: el servidor conserva los que quedaron guardados en la
+    // configuración y elimina los que se subieron y no se guardaron.
+    const videosSubidos = useRef(new Set())
+
+    useEffect(() => {
+        const pendientes = videosSubidos.current
+        return () => pendientes.forEach((url) => deleteVideo(url))
+    }, [])
+
+    const cambiarVideo = (clave) => (url) => {
+        if (url) videosSubidos.current.add(url)
+        setSettings((actual) => ({ ...actual, [clave]: url }))
+    }
 
     useEffect(() => {
         loadSettings()
@@ -131,7 +146,7 @@ export default function SettingsForm() {
                         value={settings.store_address || ''}
                         onChange={(e) => setSettings({ ...settings, store_address: e.target.value })}
                         className="input-elegant"
-                        placeholder="Carrera 15 N 119-59 Local 207, Edificio Uni Rueda"
+                        placeholder="Ak. 15 #119-11 Local 207, Usaquén, Bogotá"
                     />
                 </div>
 
@@ -212,14 +227,14 @@ export default function SettingsForm() {
                     {/* Video 1 */}
                     <VideoUpload
                         videoUrl={settings.video_1_url}
-                        onVideoChange={(url) => setSettings({ ...settings, video_1_url: url })}
+                        onVideoChange={cambiarVideo('video_1_url')}
                         label="Video 1"
                     />
 
                     {/* Video 2 */}
                     <VideoUpload
                         videoUrl={settings.video_2_url}
-                        onVideoChange={(url) => setSettings({ ...settings, video_2_url: url })}
+                        onVideoChange={cambiarVideo('video_2_url')}
                         label="Video 2"
                     />
                 </div>

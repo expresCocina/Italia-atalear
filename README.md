@@ -164,14 +164,14 @@ Son **dos** despliegues: la web estática y la API.
 1. Build command: `npm run build`, publish directory: `dist`
 2. Variable de entorno: `VITE_API_URL=https://api.tudominio.com`
 
-### La API (VPS, Railway, Render)
+### La API (VPS o hosting con Node y MySQL)
 
 1. Sube la carpeta `server/`
-2. Configura las variables de `server/.env.example` en el panel del hosting
+2. Configura las variables de `server/.env.example` en el servidor
 3. Arranca con `npm start`
-4. **Importante**: `server/uploads/` necesita disco persistente. En Railway o
-   Render hay que montar un *volume* en esa carpeta, o las imágenes se pierden
-   en cada despliegue.
+4. **Importante**: `server/uploads/` necesita disco persistente. Si el hosting
+   reconstruye el servidor en cada despliegue, esa carpeta debe estar en un
+   volumen, o las imágenes se pierden.
 
 Los detalles están en [MIGRACION.md](MIGRACION.md#subir-a-producción).
 

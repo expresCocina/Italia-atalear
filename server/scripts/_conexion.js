@@ -2,7 +2,7 @@
  * Datos de conexión compartidos por todos los scripts.
  *
  * Reutiliza la misma lógica que la API (src/config.js), así que funciona
- * igual en local con el .env que en Railway con MYSQL_URL.
+ * igual con las variables DB_* del .env que con una MYSQL_URL completa.
  */
 
 import { config } from '../src/config.js'
@@ -37,7 +37,7 @@ export const explicarError = (err, contexto) => {
         console.error('   ¿Está encendido el servidor? Revisa DB_HOST y DB_PORT.')
     } else if (err.code === 'ENOTFOUND') {
         console.error(`   No se encuentra el host "${config.db.host}".`)
-        console.error('   En Railway usa la URL pública de MySQL si lo corres desde tu PC.')
+        console.error('   Si la base es remota, usa su dirección pública, no la interna del proveedor.')
     }
 
     console.error('')

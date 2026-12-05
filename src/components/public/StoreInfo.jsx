@@ -6,15 +6,16 @@
 import { useEffect, useState } from 'react'
 import { MapPin, Clock, Instagram, Phone, ArrowUp, Facebook, Music2 } from 'lucide-react'
 import { getSetting } from '../../lib/api'
+import { WHATSAPP_POR_DEFECTO, DIRECCION_POR_DEFECTO } from '../../lib/contacto'
 import { Link } from 'react-router-dom'
 
 export default function StoreInfo() {
-    const [address, setAddress] = useState('Carrera 15 N 119-59 Local 207, Edificio Uni Rueda, Usaquén, Bogotá')
+    const [address, setAddress] = useState(DIRECCION_POR_DEFECTO)
     const [hours, setHours] = useState('11:00 a.m. – 7:00 p.m.')
     const [instagram, setInstagram] = useState('https://instagram.com/italiaatelier')
     const [facebook, setFacebook] = useState('https://www.facebook.com/italia.atelier.2025/')
     const [tiktok, setTiktok] = useState('https://www.tiktok.com/@italiatelier')
-    const [whatsapp, setWhatsapp] = useState('573001234567')
+    const [whatsapp, setWhatsapp] = useState(WHATSAPP_POR_DEFECTO)
 
     useEffect(() => {
         loadStoreInfo()

@@ -43,7 +43,7 @@ mismo. Solo cambió lo que hay por debajo.
 ## Requisitos
 
 - Node.js 20 o superior
-- Un servidor MySQL 8 (local con Laragon/XAMPP, o en tu VPS/Railway/Render)
+- Un servidor MySQL 8 (local con Laragon/XAMPP, o en tu VPS o hosting)
 
 ---
 
@@ -221,120 +221,33 @@ Ya no hacen falta, y la `service_role` key es la más peligrosa de todas.
 
 ## Subir a producción
 
-Son **dos** despliegues: la API en Railway y la web en Vercel. La API va
-primero, porque la web necesita su dirección.
+Son **dos** piezas: la web, que es estática y está en Vercel, y la API, que
+necesita un servidor propio. La API va primero, porque la web necesita su
+dirección.
 
-### Paso A — Subir el código a GitHub
+### Qué necesita el servidor de la API
 
-Railway despliega desde el repo. Si el código nuevo no está en GitHub,
-Railway despliega la versión vieja.
+- **Node.js 20 o superior**, corriendo de forma permanente.
+- **MySQL 8** al que la API pueda conectarse.
+- **Disco persistente** para `server/uploads/`: ahí viven las fotos y los
+  videos. Si el hosting reconstruye el servidor en cada despliegue y esa
+  carpeta no está en un volumen, los archivos se pierden.
+- **Un dominio con HTTPS**, por ejemplo `api.italiatelier.com`.
+- **Una sola instancia.** El límite de intentos de inicio de sesión se lleva
+  en memoria; con varias copias de la API a la vez dejaría de contar bien.
 
-```bash
-git add -A
-git commit -m "Migración de Supabase a MySQL"
-git push origin main
-```
+Sirve un VPS o cualquier hosting con Node y MySQL.
 
-> Los archivos `.env` están en `.gitignore` y **no se suben**. Las credenciales
-> se configuran en el panel de Railway (paso C).
+### Paso A — La API
 
-### Paso B — Crear la base de datos en Railway
-
-En tu proyecto de Railway:
-
-1. **+ Create** → **Database** → **Add MySQL**
-2. Espera a que quede en verde
-
-Railway crea la base y genera sus credenciales solo. No hay que copiarlas a
-mano: en el paso C se enlazan con una referencia.
-
-### Paso C — Configurar el servicio de la API
-
-Sobre el servicio conectado al repo (`Italia-atalear`):
-
-**Settings → Source**
-- **Root Directory**: `server`
-
-Esto es lo más importante. Sin eso Railway intenta construir el frontend de
-Vite y falla, porque la API vive en la subcarpeta `server/`.
-
-**Settings → Networking**
-- **Generate Domain** (el servicio aparece como *Unexposed* hasta que lo hagas)
-- Anota el dominio: algo como `italia-atalear-production.up.railway.app`
-
-**Variables** — añade estas:
-
-```env
-MYSQL_URL=${{MySQL.MYSQL_URL}}
-JWT_SECRET=<pega aquí el de tu server/.env local>
-CORS_ORIGIN=https://www.italiatelier.com,https://italiatelier.com
-FACEBOOK_PIXEL_ID=1957021604606831
-FACEBOOK_ACCESS_TOKEN=<el token de tu server/.env local>
-```
-
-`${{MySQL.MYSQL_URL}}` es una **referencia**: Railway la reemplaza sola por la
-URL real de la base. Si tu servicio de MySQL tiene otro nombre, usa ese.
-
-No hace falta configurar `PORT` ni `PUBLIC_URL`: la API los toma sola de
-`PORT` y `RAILWAY_PUBLIC_DOMAIN`, que Railway inyecta.
-
-**Settings → Volumes**
-- **Add Volume**, punto de montaje: `/app/uploads`
-
-Sin volumen, **las fotos se borran en cada despliegue**. Railway reconstruye el
-contenedor desde cero cada vez y solo el volumen sobrevive.
-
-Ahora sí: **Deploy**.
-
-Cuando termine, comprueba que responde:
-
-```
-https://tu-dominio.up.railway.app/api/health
-```
-
-Debe devolver `{"ok":true,"db":"up"}`.
-
-### Paso D — Crear las tablas y el usuario en la base de producción
-
-La base de Railway arranca vacía. Desde tu PC, con la URL **pública** de MySQL
-(Railway → servicio MySQL → **Variables** → `MYSQL_PUBLIC_URL`):
+1. Sube la carpeta `server/` e instala las dependencias:
 
 ```bash
 cd server
-MYSQL_URL="mysql://root:xxxx@tramway.proxy.rlwy.net:12345/railway" npm run db:setup -- --solo-esquema
-MYSQL_URL="mysql://root:xxxx@tramway.proxy.rlwy.net:12345/railway" npm run db:admin
+npm install --omit=dev
 ```
 
-En PowerShell las variables se ponen antes, en líneas separadas:
-
-```powershell
-$env:MYSQL_URL = "mysql://root:xxxx@tramway.proxy.rlwy.net:12345/railway"
-npm run db:setup -- --solo-esquema
-npm run db:admin
-```
-
-> Usa `MYSQL_PUBLIC_URL`, no `MYSQL_URL`. La privada (`mysql.railway.internal`)
-> solo funciona dentro de Railway; desde tu PC da `ENOTFOUND`.
-
-Después importa tus datos igual que en el paso 3, pero apuntando a esa misma
-URL pública.
-
-### Paso E — La web en Vercel
-
-En Vercel → tu proyecto → **Settings → Environment Variables**:
-
-```env
-VITE_API_URL=https://tu-dominio.up.railway.app
-```
-
-Y vuelve a desplegar. **Este es el último paso**: hasta que la API responda, no
-cambies nada en Vercel, porque el sitio actual sigue funcionando con el build
-viejo.
-
-### Otras opciones de hosting
-
-Si en vez de Railway usas un VPS o un cPanel con Node, las variables son las
-mismas pero puestas a mano en `server/.env`:
+2. Crea `server/.env` con los datos de producción:
 
 ```env
 DB_HOST=localhost
@@ -347,20 +260,47 @@ PORT=3001
 PUBLIC_URL=https://api.italiatelier.com       # el dominio de la API
 CORS_ORIGIN=https://www.italiatelier.com      # el dominio de la web
 
-JWT_SECRET=...
+JWT_SECRET=...                                # uno largo y aleatorio, solo para producción
 FACEBOOK_PIXEL_ID=1957021604606831
 FACEBOOK_ACCESS_TOKEN=...
 ```
 
-Arranca con `npm start` (mejor detrás de PM2 y Nginx).
+Si tu proveedor de MySQL te da una sola URL de conexión, puedes usar
+`MYSQL_URL=mysql://usuario:clave@host:3306/base` en lugar de las `DB_*`.
+
+3. Crea las tablas y tu usuario (una sola vez):
+
+```bash
+npm run db:setup -- --solo-esquema
+npm run db:admin
+```
+
+Después importa tus datos igual que en el paso 3 de arriba.
+
+4. Arranca con `npm start`, mejor detrás de PM2 y Nginx.
+
+5. Comprueba que responde:
+
+```
+https://api.italiatelier.com/api/health
+```
+
+Debe devolver `{"ok":true,"db":"up"}`.
 
 > **`PUBLIC_URL` importa mucho**: con ese valor se construyen las URLs de las
 > imágenes que se guardan en la base. Si lo cambias después, las fotos que ya
 > estaban subidas seguirán apuntando a la URL vieja.
 
-> **Disco persistente**: `server/uploads/` debe sobrevivir a los redespliegues.
-> En un VPS es automático. En Railway o Render hay que montar un *volume*, o las
-> fotos desaparecen en cada deploy.
+### Paso B — La web en Vercel
+
+En Vercel → tu proyecto → **Settings → Environment Variables**:
+
+```env
+VITE_API_URL=https://api.italiatelier.com
+```
+
+Y vuelve a desplegar. **Este es el último paso**: mientras `VITE_API_URL`
+apunte a una API que no responde, la web carga pero el catálogo sale vacío.
 
 ---
 
@@ -374,17 +314,17 @@ Arranca con `npm start` (mejor detrás de PM2 y Nginx).
 | GET | `/api/auth/me` | ✔ | Usuario de la sesión actual |
 | GET | `/api/auth/authorized?email=` | — | ¿Este correo está autorizado? |
 | GET | `/api/productos` | — | Catálogo público (solo activos) |
-| GET | `/api/productos?todos=1` | — | Todos, para el panel |
+| GET | `/api/productos?todos=1` | ✔ | Todos, incluidos los ocultos, para el panel |
 | POST | `/api/productos` | ✔ | Crear producto |
 | PUT | `/api/productos/:id` | ✔ | Editar producto |
-| DELETE | `/api/productos/:id` | ✔ | Borrar (se encola para Facebook) |
+| DELETE | `/api/productos/:id` | ✔ | Borrar (se encola para Facebook y se eliminan sus fotos) |
 | GET | `/api/categorias` | — | Categorías activas |
 | GET | `/api/categorias?todas=1` | — | Todas las categorías |
 | GET | `/api/settings` | — | Toda la configuración del sitio |
 | GET | `/api/settings/:key` | — | Una clave |
 | PUT | `/api/settings/:key` | ✔ | Guardar una clave |
 | POST | `/api/upload/:carpeta` | ✔ | Subir archivo (`fotos-catalogo` o `videos-italia`) |
-| DELETE | `/api/upload?url=` | ✔ | Borrar archivo |
+| DELETE | `/api/upload?url=` | ✔ | Borrar archivo, solo si ya no lo usa ningún producto ni ajuste |
 | POST | `/api/capi` | — | Evento a Facebook Conversions API |
 
 ---

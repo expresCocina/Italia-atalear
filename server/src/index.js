@@ -18,7 +18,7 @@ import capiRoutes from './routes/capi.js'
 
 const app = express()
 
-// Detrás de Nginx / Railway / Render, para que req.ip sea la IP real.
+// Detrás de un proxy inverso (Nginx o el del hosting), para que req.ip sea la IP real.
 app.set('trust proxy', 1)
 
 app.use(cors({

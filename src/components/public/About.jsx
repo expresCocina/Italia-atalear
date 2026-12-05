@@ -6,12 +6,13 @@
 import { useEffect, useState } from 'react'
 import { MapPin, Clock, Phone, Mail } from 'lucide-react'
 import { getSetting } from '../../lib/api'
+import { WHATSAPP_POR_DEFECTO, DIRECCION_POR_DEFECTO } from '../../lib/contacto'
 
 export default function About() {
     const [storeInfo, setStoreInfo] = useState({
-        address: '',
+        address: DIRECCION_POR_DEFECTO,
         hours: '',
-        phone: '',
+        phone: WHATSAPP_POR_DEFECTO,
         email: ''
     })
 
@@ -28,9 +29,9 @@ export default function About() {
             ])
 
             setStoreInfo({
-                address: addressData?.data?.value || 'Ak 15 #119-11 Local 207, Usaquén, Bogotá',
+                address: addressData?.data?.value || DIRECCION_POR_DEFECTO,
                 hours: hoursData?.data?.value || 'Lun - Sáb: 9:00 AM - 7:00 PM',
-                phone: phoneData?.data?.value || '+57 123 456 7890'
+                phone: phoneData?.data?.value || WHATSAPP_POR_DEFECTO
             })
         } catch (error) {
             console.error('Error loading store info:', error)

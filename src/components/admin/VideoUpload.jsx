@@ -5,7 +5,7 @@
 
 import { useState } from 'react'
 import { Upload, X, Loader2, Video, Trash2 } from 'lucide-react'
-import { uploadVideo, deleteVideo } from '../../lib/api'
+import { uploadVideo } from '../../lib/api'
 
 export default function VideoUpload({ videoUrl, onVideoChange, label }) {
     const [uploading, setUploading] = useState(false)
@@ -53,24 +53,14 @@ export default function VideoUpload({ videoUrl, onVideoChange, label }) {
         }
     }
 
-    const handleDelete = async () => {
+    // Quitar el video solo lo saca del formulario. El archivo lo borra el
+    // servidor al guardar la configuración sin él; si no se guarda, sigue ahí.
+    const handleDelete = () => {
         if (!videoUrl) return
 
         if (!confirm('¿Estás seguro de eliminar este video?')) return
 
-        try {
-            const { error: deleteError } = await deleteVideo(videoUrl)
-
-            if (deleteError) {
-                console.error('Error deleting video:', deleteError)
-            }
-
-            // Limpiar URL
-            onVideoChange('')
-        } catch (err) {
-            console.error('Error:', err)
-            setError('Error al eliminar el video')
-        }
+        onVideoChange('')
     }
 
     return (

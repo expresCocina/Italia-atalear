@@ -10,9 +10,24 @@
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
 import { query, queryOne } from '../db.js'
-import { requireAuth } from '../auth.js'
+import { requireAuth, optionalAuth } from '../auth.js'
+import { limpiarHuerfanos } from '../archivos.js'
 
 const router = Router()
+
+const CAMPOS_IMAGEN = ['imagen_url', 'imagen_url_2', 'imagen_url_3', 'imagen_url_4']
+const SELECT_IMAGENES = `SELECT ${CAMPOS_IMAGEN.join(', ')} FROM productos_catalogo WHERE id = ?`
+const imagenesDe = (fila) => CAMPOS_IMAGEN.map((campo) => fila[campo])
+
+/**
+ * MySQL rechaza un categoria_id que no existe. Es un dato mal enviado, no un
+ * fallo del servidor: se responde 400 con un mensaje que el panel pueda mostrar.
+ */
+const responderSiCategoriaInexistente = (err, res) => {
+    if (err?.code !== 'ER_NO_REFERENCED_ROW_2') return false
+    res.status(400).json({ error: { message: 'La categoría seleccionada no existe' } })
+    return true
+}
 
 const SELECT_PRODUCTOS = `
     SELECT p.*,
@@ -82,11 +97,16 @@ const limpiarPayload = (body) => {
 
 /**
  * GET /api/productos          -> solo activos (web pública)
- * GET /api/productos?todos=1  -> todos (panel admin, requiere sesión)
+ * GET /api/productos?todos=1  -> todos, incluidos los ocultos (requiere sesión)
  */
-router.get('/', async (req, res, next) => {
+router.get('/', optionalAuth, async (req, res, next) => {
     try {
         const todos = req.query.todos === '1' || req.query.todos === 'true'
+
+        // Los productos ocultos solo los ve el panel.
+        if (todos && !req.user) {
+            return res.status(401).json({ error: { message: 'No autenticado' } })
+        }
 
         const rows = todos
             ? await query(`${SELECT_PRODUCTOS} ORDER BY p.created_at DESC`)
@@ -100,11 +120,12 @@ router.get('/', async (req, res, next) => {
 
 /**
  * GET /api/productos/:id
+ * Un producto oculto solo existe para quien tiene sesión.
  */
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', optionalAuth, async (req, res, next) => {
     try {
         const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = ?`, [req.params.id])
-        if (!row) {
+        if (!row || (row.estado !== 'activo' && !req.user)) {
             return res.status(404).json({ error: { message: 'Producto no encontrado' } })
         }
         res.json({ data: mapProducto(row) })
@@ -137,6 +158,7 @@ router.post('/', requireAuth, async (req, res, next) => {
         const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = ?`, [id])
         res.status(201).json({ data: [mapProducto(row)] })
     } catch (err) {
+        if (responderSiCategoriaInexistente(err, res)) return
         next(err)
     }
 })
@@ -153,8 +175,8 @@ router.put('/:id', requireAuth, async (req, res, next) => {
             return res.status(400).json({ error: { message: 'No hay campos para actualizar' } })
         }
 
-        const existe = await queryOne('SELECT id FROM productos_catalogo WHERE id = ?', [req.params.id])
-        if (!existe) {
+        const anterior = await queryOne(SELECT_IMAGENES, [req.params.id])
+        if (!anterior) {
             return res.status(404).json({ error: { message: 'Producto no encontrado' } })
         }
 
@@ -165,9 +187,14 @@ router.put('/:id', requireAuth, async (req, res, next) => {
             [...Object.values(datos), req.params.id]
         )
 
+        // Las fotos que se cambiaron o quitaron se borran ahora, ya guardado
+        // el producto, y no antes: si el panel cancela, no se pierde nada.
+        await limpiarHuerfanos(imagenesDe(anterior))
+
         const row = await queryOne(`${SELECT_PRODUCTOS} WHERE p.id = ?`, [req.params.id])
         res.json({ data: [mapProducto(row)] })
     } catch (err) {
+        if (responderSiCategoriaInexistente(err, res)) return
         next(err)
     }
 })
@@ -175,15 +202,18 @@ router.put('/:id', requireAuth, async (req, res, next) => {
 /**
  * DELETE /api/productos/:id  (admin)
  * El trigger de MySQL lo encola solo en facebook_delete_queue.
+ * Sus fotos se borran del disco si ningún otro producto las usa.
  */
 router.delete('/:id', requireAuth, async (req, res, next) => {
     try {
-        const existe = await queryOne('SELECT id FROM productos_catalogo WHERE id = ?', [req.params.id])
-        if (!existe) {
+        const anterior = await queryOne(SELECT_IMAGENES, [req.params.id])
+        if (!anterior) {
             return res.status(404).json({ error: { message: 'Producto no encontrado' } })
         }
 
         await query('DELETE FROM productos_catalogo WHERE id = ?', [req.params.id])
+        await limpiarHuerfanos(imagenesDe(anterior))
+
         res.json({ data: { id: req.params.id } })
     } catch (err) {
         next(err)

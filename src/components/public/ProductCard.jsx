@@ -6,10 +6,11 @@
 import { useEffect, useState, useRef } from 'react'
 import { MessageCircle, ChevronLeft, ChevronRight, X, Expand } from 'lucide-react'
 import { getSetting } from '../../lib/api'
+import { WHATSAPP_POR_DEFECTO } from '../../lib/contacto'
 import { trackContact } from '../../lib/fbPixel'
 
 export default function ProductCard({ product }) {
-    const [whatsappNumber, setWhatsappNumber] = useState('573001234567')
+    const [whatsappNumber, setWhatsappNumber] = useState(WHATSAPP_POR_DEFECTO)
     const [currentImageIndex, setCurrentImageIndex] = useState(0)
     const [showModal, setShowModal] = useState(false)
     const [imageLoaded, setImageLoaded] = useState(false)
